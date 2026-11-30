@@ -36,9 +36,16 @@ options(highcharter.lang = lang)
 before<-"June 2025"
 after<-"October 2026"
 
+after_exp<-"July 2026" # Different after date for Medi-Cal expansion population
+
 ```
 
 # Overview 
+
+__Purpose of this document__
+
+write out stuff here 
+
 
 For the January 2027 release, the majority of our percent change/percentage point difference calculations use __June 2025__ as the baseline time to represent data before HR 1 implementation, and whatever the most recent available date is available in the data source. For the majority of the Medi-Cal analyses, data is calculated for __June 2025__ and __October 2026.__ The Medi-Cal expansion population analyses measures data from __June 2025__ to __July 2026.__ All of the CalFresh analyses measures data from __June 2025__ to __August 2026.__ 
 
@@ -266,7 +273,7 @@ ggplot(df, aes(x = .data[[variable]], y = "")) +
 
 ### Medi-Cal Enrollment: Expansion Population
 
-* Every single county, with the exception of Madera and San Luis Obispo, saw a negative percent change in enrollment of the Medi-Cal expansion population. 
+* Every single county saw a negative percent change in enrollment of the Medi-Cal expansion population. 
 * The 5 counties with the __lowest percent change__ in enrollment were: `r top5`.
 * The 5 counties with the __highest percent change__ in enrollment were: `r bottom5`.
 
@@ -281,6 +288,7 @@ ggplot(df, aes(x = .data[[variable]], y = "")) +
 ```{r}
 
 # Step 1: Read in relational table
+
 
 df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_expansion_county_jan27")
 
@@ -348,7 +356,7 @@ df %>%
 
     tooltip = list(
       pointFormat = "Total Expansion Enrollment 2025: {point.expansion_total_2025_06:,.0f}<br>
-      Total Expansion Enrollment 2026: {point.expansion_total_enrollment_2026_10:,.0f}")) %>% 
+      Total Expansion Enrollment 2026: {point.expansion_total_2026_07:,.0f}")) %>% 
   hc_tooltip(crosshairs = TRUE) %>% 
   
   hc_xAxis( title = list(text = ""),
@@ -365,7 +373,7 @@ df %>%
   ) %>%
     # subtitle elements
   hc_subtitle(
-    text = paste0("Percent change in total enrollment from ",before," to ",after),
+    text = paste0("Percent change in total enrollment from ",before," to ",after_exp),
     align = "left", 
     style = list(useHTML = TRUE, fontWeight = "bold", fontSize='15px')
   ) 
@@ -532,8 +540,8 @@ df %>%
     negativeColor = "#C0392B",
 
     tooltip = list(
-      pointFormat = "Total Expansion Enrollment 2025: {point.expansion_total_2025_06:,.0f}<br>
-      Total Expansion Enrollment 2026: {point.expansion_total_enrollment_2026_10:,.0f}")) %>% 
+      pointFormat = "Total Expansion Enrollment 2025: {point.expansion_youth_2025_06:,.0f}<br>
+      Total Expansion Enrollment 2026: {point.expansion_youth_2026_07:,.0f}")) %>% 
   hc_tooltip(crosshairs = TRUE) %>% 
   
   hc_xAxis( title = list(text = ""),
@@ -550,7 +558,7 @@ df %>%
   ) %>%
     # subtitle elements
   hc_subtitle(
-    text = paste0("Percent change in total enrollment from ",before," to ",after),
+    text = paste0("Percent change in total enrollment from ",before," to ",after_exp),
     align = "left", 
     style = list(useHTML = TRUE, fontWeight = "bold", fontSize='15px')
   ) 
@@ -614,7 +622,7 @@ stats_fmt <- stats %>%
   mutate(
     across(
       c(min, q1, median, mean, q3, max),
-      ~ sprintf("%.2f%%", .x)
+      ~ sprintf("%.2f", .x)
     )
   )
 
@@ -723,7 +731,7 @@ stats_fmt <- stats %>%
   mutate(
     across(
       c(min, q1, median, mean, q3, max),
-      ~ sprintf("%.2f%%", .x)
+      ~ sprintf("%.2f", .x)
     )
   )
 
