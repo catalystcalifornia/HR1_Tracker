@@ -1,6 +1,6 @@
 ---
 title: "HR 1 Tracker Indicator Data Findings"
-subtitle: "Internal Use Only"
+subtitle: "Internal Use Only: NOT Fully QAed yet"
 output:
   html_document:
     css: "W:\\RDA Team\\R\\cc_brandguide.css"
@@ -40,27 +40,35 @@ after_exp<-"July 2026" # Different after date for Medi-Cal expansion population
 
 ```
 
-# Overview 
 
-__Purpose of this document__
 
-write out stuff here 
+# Purpose of this document
 
+The purpose of this __internal__ document is:<br>
+
+1. A way to help DR understand all of the data and high-level trends within the data.
+2. A tool to help DR communicate high-level data trends to EQB/project team in case there are extreme findings we were not expecting, which may result in needing to pivot methodology or publication topics, etc.
+3. A way for the entire project team to align on which sub-analyses go on the dashboard versus a publication, social media, etc. based on high level trends we are seeing.
+4. A common tool all project team members can continually reference to understand the indicators, what is being analyzed, and what the high level trends and findings are starting to look like.
+5. A common tool for the project team to use in picking out the final data findings for any written publications and container page text. 
+
+
+# Data Overview 
 
 For the January 2027 release, the majority of our percent change/percentage point difference calculations use __June 2025__ as the baseline time to represent data before HR 1 implementation, and whatever the most recent available date is available in the data source. For the majority of the Medi-Cal analyses, data is calculated for __June 2025__ and __October 2026.__ The Medi-Cal expansion population analyses measures data from __June 2025__ to __July 2026.__ All of the CalFresh analyses measures data from __June 2025__ to __August 2026.__ 
 
 ## Indicators
 
-| Release Date | Indicator | Time Breaks | 
+| Release Date | Indicator | Time Breaks | Dashboard (Y/N/?)
 | :--- | :--- | :---
-| January 28, 2027 | Medi-Cal Enrollment Total Population | June 2025, October 2026 |
-| January 28, 2027 | Medi-Cal Enrollment: Expansion Population | June 2025, July 2026 |
-| January 28, 2027 | Medi-Cal Enrollment: By Race | June 2025, October 2026 |
-| January 28, 2027 | Medi-Cal Enrollment: By Aid Category | June 2025, October 2026 |
-| January 28, 2027 | Medi-Cal Enrollment: By Language Spoken | June 2025, October 2026 |
-| January 28, 2027 | CalFresh Total Enrollment | June 2025, August 2026 |
-| January 28, 2027 | CalFresh FSP Dollars/Issuances per Enrollee | June 2025, August 2026 |
-| January 28, 2027 | CalFresh Applications Denied | June 2025, August 2026 |
+| January 28, 2027 | Medi-Cal Enrollment Total Population | June 2025, October 2026 | Y |
+| January 28, 2027 | Medi-Cal Enrollment: Expansion Population | June 2025, July 2026 | Y |
+| January 28, 2027 | Medi-Cal Enrollment: By Race | June 2025, October 2026 | Y |
+| January 28, 2027 | Medi-Cal Enrollment: By Aid Category | June 2025, October 2026 | N -publication? |
+| January 28, 2027 | Medi-Cal Enrollment: By Language Spoken | June 2025, October 2026 | N -publication? |
+| January 28, 2027 | CalFresh Total Enrollment | June 2025, August 2026 | Y |
+| January 28, 2027 | CalFresh FSP Dollars/Issuances per Enrollee | June 2025, August 2026 | Y |
+| January 28, 2027 | CalFresh Applications Denied | June 2025, August 2026 | ? |
 | TBD | Medi-Cal Renewals* (Data availability dependent) | TBD |
 | May 2027 | Grocery Store Closures: # of grocery stores that closed in last year | TBD |
 | May 2027 | Grocery Store Closures: # of open grocery stores over 1 year | TBD |
@@ -791,6 +799,8 @@ df %>%
 
 
 ### Medi-Cal Enrollment: By Aid Category
+
+*NOTE for AV: I would add a quick table here for what all the AID categories are, something like table(df$aid_category)* 
 
 ```{r}
 
