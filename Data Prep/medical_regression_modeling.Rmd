@@ -17,6 +17,9 @@ output:
 
 Start with January 2024 as our starting point. Noting that Chris agreed with this approach as of 11/30/2026 but we can come back and change it.
 
+** NOTES: Rerun with time further back 
+talk to AV and making it more refined -rolling year over year percent? July 2020-July 21 average, August 20-August 21 average, plot that. 
+
 ```{r, include=FALSE}
 
 knitr::opts_chunk$set(warning = FALSE,message = FALSE,echo=FALSE)
