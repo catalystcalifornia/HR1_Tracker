@@ -15,7 +15,7 @@ output:
 | Jan 2024 – June 2025 | More recent enrollment environment | May capture unwinding and expansion effects |
 | July 2024 – June 2025 | Most recent 12-month trend | Shorter modeling period |
 
-Start with January 2024 and compare the results against the other periods as a sensitivity analysis.
+Start with January 2024 as our starting point. Noting that Chris agreed with this approach as of 11/30/2026 but we can come back and change it.
 
 ```{r, include=FALSE}
 
@@ -83,7 +83,7 @@ enrollment_df <- medical_enrollment %>%
 
 ```
 
-# Method 1: Baseline-anchored linear trend projection
+# Method 1: Baseline-anchored linear trend projection: PLEASE QA THIS
 
 I am using using a regression to estimate the historical rate of change in enrollment over time. I am taking the slope of the regression line and anchoring it to the actual June 2025 enrollment count. From there I am projecting what enrollment should be after June 2025 using the formula?: baseline enrollment number +  (historical rate of enrollment change) x (months elapsed since baseline time)
 
@@ -315,7 +315,7 @@ statewide_df %>%
 
 # Method 2: Using predicted values from fitted regression model
 
-Calculate enrollment predicted values using regression model (this is like the the method we use for our RIPA outlier analyses)
+Calculate enrollment predicted values using regression model (this is like the the method we use for our RIPA outlier analyses). DO NOT PRIORITIZE THIS FOR QA. 
 
 ```{r}
 
@@ -414,7 +414,7 @@ View(model_diagnostics)
 
 ```
 
-# Combine method 1 and method 2 into one df for one visual
+# Combine method 1 and method 2 into one df for one visual: DO NOT QA FOR NOW
 
 ```{r}
 
