@@ -315,7 +315,7 @@ statewide_df %>%
 
 # Method 2: Using predicted values from fitted regression model
 
-Calculate enrollment predicted values using regressoin model (this is like the the method we use for our RIPA outlier analyses)
+Calculate enrollment predicted values using regression model (this is like the the method we use for our RIPA outlier analyses)
 
 ```{r}
 
