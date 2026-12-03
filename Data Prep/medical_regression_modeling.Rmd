@@ -20,6 +20,21 @@ Start with January 2024 as our starting point. Noting that Chris agreed with thi
 ** NOTES: Rerun with time further back 
 talk to AV and making it more refined -rolling year over year percent? July 2020-July 21 average, August 20-August 21 average, plot that. 
 
+Year over year change methodology 
+
+June 2025 --- predicting June 2026
+
+JUNE 2023 --- uninsured program from covid19 phased out so natural drop in enrollment. 
+
+Calculate AVERAGE of all the percent change between June 2020-21, June 22-23, etc. etc. 
+
+Then apply that average to the June 2025
+
+So say that average is -5% then apply that to June 2025 so whatever is 5% less than June 2025 real enrollment is the predicted June 2026
+
+RENEWALS this will be different. 
+
+
 ```{r, include=FALSE}
 
 knitr::opts_chunk$set(warning = FALSE,message = FALSE,echo=FALSE)
