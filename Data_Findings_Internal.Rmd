@@ -4,41 +4,30 @@ subtitle: "Internal Use Only: NOT Fully QAed yet"
 date: "Last updated: `r format(Sys.time(), '%B %d, %Y')`"
 output:
   html_document:
-    css: "W:\\RDA Team\\R\\cc_brandguide.css"
     toc: true
     toc_depth: 4
     toc_float: true
 ---
 
 ```{r, include=FALSE}
-
 knitr::opts_chunk$set(warning = FALSE,message = FALSE,echo=FALSE)
-
+options(scipen = 999)
 library(RPostgres)
 library(highcharter)
 library(dplyr)
 library(tidyr)
 library(gt)
 library(ggplot2)
-
-
+library(htmltools)
 
 source("W:\\RDA Team\\R\\credentials_source.R")
 con <- connect_to_db("eqb_hr1_tracker")
+con_shared <- connect_to_db("rda_shared_data")
 
 # set global options to ensure that comma separator is a comma for highchart graphs
-
 lang <- getOption("highcharter.lang")
 lang$thousandsSep <- ","
 options(highcharter.lang = lang)
-
-# preset variables for visualizing
-
-before<-"June 2025"
-after<-"October 2026"
-
-after_exp<-"July 2026" # Different after date for Medi-Cal expansion population
-
 ```
 
 # Purpose
@@ -55,7 +44,7 @@ The purpose of this **internal** document is:<br>
 
 For the January 2027 release, the majority of our percent change/percentage point difference calculations use **June 2025** as the baseline time to represent data before HR 1 implementation, and whatever the most recent available date is available in the data source. For the majority of the Medi-Cal analyses, data is calculated for **June 2025** and **October 2026.** The Medi-Cal expansion population analyses measures data from **June 2025** to **July 2026.** All of the CalFresh analyses measures data from **June 2025** to **August 2026.**
 
-| Release Date | Indicator | Time Breaks |
+| Dashboard Release Date | Indicator | Time Breaks |
 |:-----------------------|:-----------------------|:-----------------------|
 | January 28, 2027 | Medi-Cal Enrollment Total Population | June 2025, October 2026 |
 | January 28, 2027 | Medi-Cal Enrollment: Expansion Population | June 2025, July 2026 |
@@ -74,741 +63,379 @@ For the January 2027 release, the majority of our percent change/percentage poin
 | October 2027 | Healthcare Job Losses: \# of licensed healthcare workers | TBD |
 | October 2027 | Preventable Hospitalizations: \# of preventable hospitalizations | TBD |
 
+```{r}
+# Functions to create summary stats table and highchart
+get_summary_table <- function(df, variable, variable_label){
+  stats <- df %>%
+    summarise(
+      min = min(.data[[variable]], na.rm = TRUE),
+      q1 = quantile(.data[[variable]], 0.25, na.rm = TRUE, type = 1), # type 1 uses actual observed values in the df
+      median = median(.data[[variable]], na.rm = TRUE),
+      mean = mean(.data[[variable]], na.rm = TRUE),
+      q3 = quantile(.data[[variable]], 0.75, na.rm = TRUE, type = 1),
+      max = max(.data[[variable]], na.rm = TRUE))
+
+  # format stats nicely for inline findings text 
+  stats_fmt <- stats %>%
+    mutate(
+      across(
+        c(min, q1, median, mean, q3, max),
+        ~ sprintf("%.1f%%", .x)
+      )
+    )
+  
+  summary_tbl <- data.frame(
+    Min      = stats_fmt$min,
+    `25%`    = stats_fmt$q1,
+    Median   = stats_fmt$median,
+    Mean     = stats_fmt$mean,
+    `75%`    = stats_fmt$q3,
+    Max      = stats_fmt$max,
+    check.names = FALSE
+  )
+
+  tbl <- summary_tbl %>%
+    gt() %>%
+    tab_header(title = variable_label) %>%
+    cols_align(align = "center", columns = everything()) %>%
+    tab_options(table.font.size = px(12))
+  
+  return(tbl)
+}
+
+get_chart <- function(df, variable, tooltip_label){
+  chart <- df %>% 
+    filter(!is.na(.data[[variable]])) %>%
+    arrange(.data[[variable]]) %>% 
+    hchart(
+      type = "bar",
+      hcaes(y = round(.data[[variable]], 2), x = county_name),
+      color = "#2E8B57",
+      negativeColor = "#C0392B",
+      tooltip = list(
+        pointFormat = tooltip_label
+      )
+    ) %>% 
+    hc_plotOptions(
+      bar = list(pointWidth = 5, borderWidth = 0)
+    ) %>% 
+    hc_size(height = 700) %>% 
+    hc_xAxis(
+      title = list(text = ""),
+      tickInterval = 1,
+      labels = list(
+        step = 1,
+        autoRotation = FALSE,
+        style = list(fontSize = "12px")
+      )
+    ) %>% 
+    hc_yAxis(
+      title = list(text = ""),
+      labels = list(format = "{value}%")
+    ) %>% 
+    hc_title(
+      text = variable_label,
+      align = "left", 
+      style = list(useHTML = TRUE, fontWeight = "bold", fontSize = "15px")
+    ) 
+  
+  return(chart)
+}
+```
+
+## Methodology
+
+Percent change is calculated as $\frac{Number_{2026} - Number_{2025}}{Number_{2025}} \times 100$. <br><br>
+Percentage point difference is calculated as $\text{Rate}_{2026} - \text{Rate}_{2025}$
+
 # Medi-Cal Indicators
+
 
 ### Total Enrollment
 
+*DR Recommendation: **dashboard** *
+
+*Findings* 
+
+-   Every county experienced a decline in Medi-Cal enrollment. 
+-   Half of CA counties experienced enrollment declines over 9%. 
+
 ```{r}
-
 # Step 1: Read in relational table
-
 df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_county_jan27")
 
 # Step 2: Pre-define variable of interest you are visualizing / exploring for findings
-
 variable <- "medical_enrollment_pct_change"
-variable_label<-"Medi-Cal total enrollment percent change" # spelled out for text
+variable_label<-"Percent change in Medi-Cal total enrollment" 
+tooltip_label <-"2025 enrollment: {point.medical_enrollment_2025_06:,.0f}<br>
+                2026 enrollment: {point.medical_enrollment_2026_10:,.0f}<br>
+                Percent change: {point.medical_enrollment_pct_change:,.1f}% "
 
-# Step 3: Isolate just the top 5 and bottom 5 counties for your measurement to add to findings
+# Step 3: Calculate summary stats for measurement of interest
+get_summary_table(df, variable, variable_label)
 
-top5 <- df %>%
-  slice_max(.data[[variable]], n = 5, with_ties = FALSE) %>%
-  mutate(label = paste0(
-    county_name, " (",
-    round(.data[[variable]], 2), "%)"
-  )) %>%
-  pull(label) %>%
-  paste(collapse = ", ")
-
-bottom5 <- df %>%
-  slice_min(.data[[variable]], n = 5, with_ties = FALSE) %>%
-  mutate(label = paste0(
-    county_name, " (",
-    round(.data[[variable]], 2), "%)"
-  )) %>%
-  pull(label) %>%
-  paste(collapse = ", ")
-
-# Step 4: Calculate summary stats for measurement of interest: percent change in enrollment
-
-stats <- df %>%
-  summarise(
-    min = min(.data[[variable]], na.rm = TRUE),
-    q1 = quantile(.data[[variable]], 0.25, na.rm = TRUE),
-    median = median(.data[[variable]], na.rm = TRUE),
-    mean = mean(.data[[variable]], na.rm = TRUE),
-    q3 = quantile(.data[[variable]], 0.75, na.rm = TRUE),
-    max = max(.data[[variable]], na.rm = TRUE))
-
-# format stats nicely for inline findings text 
-stats_fmt <- stats %>%
-  mutate(
-    across(
-      c(min, q1, median, mean, q3, max),
-      ~ sprintf("%.2f%%", .x)
-    )
-  )
+# Step 4: Display chart
+get_chart(df, variable, tooltip_label)
 ```
 
-*DR recommends this indicator for the dashboard:* **Yes**
+
+### Enrollment: Total Expansion Population
+The expansion population consists of Californians who are noncitizens.  
+
+*DR Recommendation: **dashboard** *
 
 *Findings* 
 
--   Every California county experienced a decline in Medi-Cal enrollment. 
--   1 in 4 counties experienced enrollment declines of 11.4% or more. 
-
-*Summary statistics* 
-
--   The 5 counties with the *lowest percent change* in enrollment were: `r top5`. 
--   The 5 counties with the *highest percent change* in enrollment were: `r bottom5`. 
-
-```{r}
-summary_tbl <- data.frame(
-  Min      = stats_fmt$min,
-  `25%`    = stats_fmt$q1,
-  Median   = stats_fmt$median,
-  Mean     = stats_fmt$mean,
-  `75%`    = stats_fmt$q3,
-  Max      = stats_fmt$max,
-  check.names = FALSE
-)
-
-summary_tbl %>%
-  gt() %>%
-  tab_header(
-    title = "Percent Change in Medi-Cal Total Enrollment",
-  ) %>%
-  cols_align(align = "center", columns = everything())
-```
-
-```{r}
-
-# Graph (I used conditional coloring for green == positive values, red == negative values) 
-
-df %>% 
-   hchart(
-    type = "bar", 
-    hcaes(y = round(.data[[variable]], 2), 
-          x = county_name),
-
-    color = "#2E8B57",
-    negativeColor = "#C0392B",
-
-    tooltip = list(
-      pointFormat = "Total Enrollment 2025: {point.medical_enrollment_2025_06:,.0f}<br>
-      Total Enrollment 2026: {point.medical_enrollment_2026_10:,.0f}"
-    )
-  ) %>% 
-  hc_tooltip(crosshairs = TRUE) %>% 
-  
-  hc_xAxis( title = list(text = ""),
-            labels=list(style=list(fontSize='15px'))) %>% 
-  
-  hc_yAxis( title = list(text = ""),
-            labels = list(format = "{value}%")) %>%  ##this is for rate indicators only adding % signs 
-  
-  # title elements
-  hc_title(
-    text = paste0("Medi-Cal Total Enrollment"),
-    align = "left", 
-    style = list(useHTML = TRUE, fontWeight = "bold", fontSize='30px')
-  ) %>%
-    # subtitle elements
-  hc_subtitle(
-    text = paste0("Percent change in total enrollment from ",before," to ",after),
-    align = "left", 
-    style = list(useHTML = TRUE, fontWeight = "bold", fontSize='15px')
-  ) 
-
-```
-
-
-### Enrollment: Expansion Population
+-   Half of CA counties experienced enrollment declines of over 20% for the expansion population.
+-   On average, enrollment declines across counties are much higher for the expansion population (-21.6%), compared to the total population (-9.5%). 
 
 ```{r}
 # Step 1: Read in relational table
-
 df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_expansion_county_jan27")
 
 # Step 2: Define variable of interest
-
 variable<-"expansion_total_pct_change"
+variable_label <- "Percent change in Medi-Cal enrollment of the total expansion population "
+tooltip_label <- "2025 enrollment: {point.expansion_total_2025_06:,.0f}<br>
+      2026 enrollment: {point.expansion_total_2026_07:,.0f}<br>
+      Percent change: {point.expansion_total_pct_change:,.1f}%% "
 
-# Step 3: Isolate just the top 5 and bottom 5 counties for your measurement to add to findings
+# Step 3: Calculate summary stats for measurement of interest
+get_summary_table(df, variable, variable_label)
 
-top5 <- df %>%
-  slice_max(.data[[variable]], n = 5, with_ties = FALSE) %>%
-  mutate(label = paste0(
-    county_name, " (",
-    round(.data[[variable]], 2), "%)"
-  )) %>%
-  pull(label) %>%
-  paste(collapse = ", ")
-
-bottom5 <- df %>%
-  slice_min(.data[[variable]], n = 5, with_ties = FALSE) %>%
-  mutate(label = paste0(
-    county_name, " (",
-    round(.data[[variable]], 2), "%)"
-  )) %>%
-  pull(label) %>%
-  paste(collapse = ", ")
-
-# Step 4: Calculate summary statistics
-
-# Calculate summary stats for measurement of interest: percent change in enrollment
-
-stats <- df %>%
-  summarise(
-    min = min(.data[[variable]], na.rm = TRUE),
-    q1 = quantile(.data[[variable]], 0.25, na.rm = TRUE),
-    median = median(.data[[variable]], na.rm = TRUE),
-    mean = mean(.data[[variable]], na.rm = TRUE),
-    q3 = quantile(.data[[variable]], 0.75, na.rm = TRUE),
-    max = max(.data[[variable]], na.rm = TRUE))
-
-# format stats nicely for inline findings text 
-
-stats_fmt <- stats %>%
-  mutate(
-    across(
-      c(min, q1, median, mean, q3, max),
-      ~ sprintf("%.2f%%", .x)
-    )
-  )
-
-
-```
-*DR recommends this indicator for the dashboard:* 
-
-*Findings* 
-
--   Every county experienced a decline in Medi-Cal enrollment for the expansion population.
-
-*Summary statistics* 
-
--   The 5 counties with the *lowest percent change* in enrollment were: `r top5`. 
--   The 5 counties with the *highest percent change* in enrollment were: `r bottom5`. 
-
-```{r}
-summary_tbl <- data.frame(
-  Min      = stats_fmt$min,
-  `25%`    = stats_fmt$q1,
-  Median   = stats_fmt$median,
-  Mean     = stats_fmt$mean,
-  `75%`    = stats_fmt$q3,
-  Max      = stats_fmt$max,
-  check.names = FALSE
-)
-
-summary_tbl %>%
-  gt() %>%
-  tab_header(
-    title = "Percent Change in Medi-Cal Enrollment for the Expansion Population",
-  ) %>%
-  cols_align(align = "center", columns = everything())
-```
-
-
-```{r}
-# Graph (I used conditional coloring for green == positive values, red == negative values) 
-
-df %>% 
-   hchart(
-    type = "bar", 
-    hcaes(y = round(.data[[variable]], 2), 
-          x = county_name),
-
-    color = "#2E8B57",
-    negativeColor = "#C0392B",
-
-    tooltip = list(
-      pointFormat = "Total Expansion Enrollment 2025: {point.expansion_total_2025_06:,.0f}<br>
-      Total Expansion Enrollment 2026: {point.expansion_total_2026_07:,.0f}")) %>% 
-  hc_tooltip(crosshairs = TRUE) %>% 
-  
-  hc_xAxis( title = list(text = ""),
-            labels=list(style=list(fontSize='15px'))) %>% 
-  
-  hc_yAxis( title = list(text = ""),
-            labels = list(format = "{value}%")) %>%  ##this is for rate indicators only adding % signs 
-  
-  # title elements
-  hc_title(
-    text = paste0("Medi-Cal Total Enrollment of Expansion Population"),
-    align = "left", 
-    style = list(useHTML = TRUE, fontWeight = "bold", fontSize='30px')
-  ) %>%
-    # subtitle elements
-  hc_subtitle(
-    text = paste0("Percent change in total enrollment from ",before," to ",after_exp),
-    align = "left", 
-    style = list(useHTML = TRUE, fontWeight = "bold", fontSize='15px')
-  ) 
-
-
-
-```
-
-```{r, include=FALSE}
-
-# NOT SURE HOW HELPFUL BOX PLOTS ARE OUTSIDE OF DR. GOING TO EXCLUDE FOR NOW AND SEE WHAT AV THINKS 
-
-# Visualize summary statistics as a box plot
-
-ggplot(df, aes(x = .data[[variable]], y = "")) +
-  # Boxplot with whiskers extending to minimum and maximum
-  geom_boxplot(
-    fill = "#DCA398",
-    color = "#A45348",
-    width = 0.3,
-    coef = Inf) +
-
-  # Add mean as a point
-  stat_summary(
-    fun = mean,
-    geom = "point",
-    color = "#74362D",
-    size = 3) +
-  # Label minimum, quartiles, and maximum
-  geom_text(
-    data = stats %>%
-      pivot_longer(
-        cols = c(min, q1, q3, max),
-        names_to = "statistic",
-        values_to = "value"), aes(x = value, y = "", label = paste0(round(value, 2), "%")),
-    inherit.aes = FALSE,
-    nudge_y = -0.25,
-    size = 3.5 ) +
-  # Label median
-  geom_text( data = stats,aes( x = median, y = "",label = paste0("Median: ", round(median, 2), "%")),
-    inherit.aes = FALSE,
-    nudge_y = 0.35,
-    fontface = "bold",
-    size = 4 ) +
-  # Reference line at zero
-  geom_vline(
-    xintercept = 0,
-    linetype = "dashed",
-    color = "gray50") +
-  scale_x_continuous(
-    breaks = seq(-20, 0, 5),
-    labels = scales::label_number(suffix = "%"),
-    limits = c(-20, 1)) +
-  labs(
-    title = "Distribution of Medi-Cal Expansion Enrollment Changes",
-    subtitle = paste0("California counties ",before," to ", after),
-    x = "Percent change in Medi-Cal expansion enrollment",
-    y = NULL,
-    caption = "Dot represents the mean. Middle red line represents median. Whiskers represent the minimum and maximum.") +
-  theme_minimal(base_size = 13) +
-  theme(
-    axis.text.y = element_blank(),
-    panel.grid.major.y = element_blank(),
-    panel.grid.minor = element_blank(),
-    plot.title = element_text(face = "bold"),
-    plot.caption = element_text(color = "gray50"))
-
-
+# Step 4: Display chart
+get_chart(df, variable, tooltip_label)
 ```
 
 ### Enrollment: Expansion Population Age 0-19
 
+*DR Recommendation: **None. There's too much missing data and the total expansion population indicator is better.** *
+
 ```{r}
-
 # Step 1: Read in relational table
-
 df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_expansion_county_jan27")%>%
   select(1:3, starts_with("expansion_youth")) # only pull youth expansion columns
 
 # Step 2: Define variable of interest
-
 variable<-"expansion_youth_pct_change"
+variable_label <- "Percent change in Medi-Cal enrollment for the expansion population age 0-19"
+tooltip_label <- "2025 enrollment: {point.expansion_youth_2025_06:,.0f}<br>
+       2026 enrollment: {point.expansion_youth_2026_07:,.0f}<br>
+      Percent change: {point.expansion_youth_pct_change:,.1f}% "
 
-# Step 3: Isolate just the top 5 and bottom 5 counties for your measurement to add to findings
+# Step 3: Calculate summary stats for measurement of interest
+get_summary_table(df, variable, variable_label)
 
-top5 <- df %>%
-  slice_max(.data[[variable]], n = 5, with_ties = FALSE) %>%
-  mutate(label = paste0(
-    county_name, " (",
-    round(.data[[variable]], 2), "%)"
-  )) %>%
-  pull(label) %>%
-  paste(collapse = ", ")
-
-bottom5 <- df %>%
-  slice_min(.data[[variable]], n = 5, with_ties = FALSE) %>%
-  mutate(label = paste0(
-    county_name, " (",
-    round(.data[[variable]], 2), "%)"
-  )) %>%
-  pull(label) %>%
-  paste(collapse = ", ")
-
-# Step 4: Calculate summary statistics
-
-# Calculate summary stats for measurement of interest: percent change in enrollment
-
-stats <- df %>%
-  summarise(
-    min = min(.data[[variable]], na.rm = TRUE),
-    q1 = quantile(.data[[variable]], 0.25, na.rm = TRUE),
-    median = median(.data[[variable]], na.rm = TRUE),
-    mean = mean(.data[[variable]], na.rm = TRUE),
-    q3 = quantile(.data[[variable]], 0.75, na.rm = TRUE),
-    max = max(.data[[variable]], na.rm = TRUE))
-
-# format stats nicely for inline findings text 
-
-stats_fmt <- stats %>%
-  mutate(
-    across(
-      c(min, q1, median, mean, q3, max),
-      ~ sprintf("%.2f%%", .x)
-    )
-  )
-```
-
-*DR recommends this indicator for the dashboard:* 
-
-*Findings* 
-
--   A large number of counties didn't have any enrollment of the expansion population from age 0-19 within any of our time periods of interest. 
-
-*Summary statistics* 
-
--   The 5 counties with the *lowest percent change* in enrollment were: `r top5`. 
--   The 5 counties with the *highest percent change* in enrollment were: `r bottom5`. 
-
-```{r}
-summary_tbl <- data.frame(
-  Min      = stats_fmt$min,
-  `25%`    = stats_fmt$q1,
-  Median   = stats_fmt$median,
-  Mean     = stats_fmt$mean,
-  `75%`    = stats_fmt$q3,
-  Max      = stats_fmt$max,
-  check.names = FALSE
-)
-
-summary_tbl %>%
-  gt() %>%
-  tab_header(
-    title = "Percent Change in Medi-Cal Enrollment for the Expansion Population Age 0-19",
-  ) %>%
-  cols_align(align = "center", columns = everything())
-```
-
-```{r}
-# Graph (I used conditional coloring for green == positive values, red == negative values) 
-
-df %>% 
-   hchart(
-    type = "bar", 
-    hcaes(y = round(.data[[variable]], 2), 
-          x = county_name),
-
-    color = "#2E8B57",
-    negativeColor = "#C0392B",
-
-    tooltip = list(
-      pointFormat = "Total Expansion Enrollment 2025: {point.expansion_youth_2025_06:,.0f}<br>
-      Total Expansion Enrollment 2026: {point.expansion_youth_2026_07:,.0f}")) %>% 
-  hc_tooltip(crosshairs = TRUE) %>% 
-  
-  hc_xAxis( title = list(text = ""),
-            labels=list(style=list(fontSize='15px'))) %>% 
-  
-  hc_yAxis( title = list(text = ""),
-            labels = list(format = "{value}%")) %>%  ##this is for rate indicators only adding % signs 
-  
-  # title elements
-  hc_title(
-    text = paste0("Medi-Cal Total Enrollment of Expansion Population Age 0-19"),
-    align = "left", 
-    style = list(useHTML = TRUE, fontWeight = "bold", fontSize='30px')
-  ) %>%
-    # subtitle elements
-  hc_subtitle(
-    text = paste0("Percent change in total enrollment from ",before," to ",after_exp),
-    align = "left", 
-    style = list(useHTML = TRUE, fontWeight = "bold", fontSize='15px')
-  ) 
-
-
-
+# Step 4: Display chart
+get_chart(df, variable, tooltip_label)
 ```
 
 ### Enrollment: By Race {.tabset}
 
--   Question: Do we want to explore an option where we combine all the BIPOC groups as a BIPOC category
-
-#### Latinx Enrollees
-
-```{r}
-
-# Step 1: Read in relational table
-
-df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_race_county_jan27")
-
-# Step 2: Pre-define variable of interest you are visualizing / exploring for findings
-
-variable <- "latinx_rate_diff"
-
-# Step 3: Isolate just the top 5 and bottom 5 counties for your measurement to add to findings
-
-top5 <- df %>%
-  slice_max(.data[[variable]], n = 5, with_ties = FALSE) %>%
-  mutate(label = paste0(
-    county_name, " (",
-    round(.data[[variable]], 2), "%)"
-  )) %>%
-  pull(label) %>%
-  paste(collapse = ", ")
-
-bottom5 <- df %>%
-  slice_min(.data[[variable]], n = 5, with_ties = FALSE) %>%
-  mutate(label = paste0(
-    county_name, " (",
-    round(.data[[variable]], 2), "%)"
-  )) %>%
-  pull(label) %>%
-  paste(collapse = ", ")
-
-# Step 4: Calculate summary stats for measurement of interest: percent change in enrollment
-
-stats <- df %>%
-  summarise(
-    min = min(.data[[variable]], na.rm = TRUE),
-    q1 = quantile(.data[[variable]], 0.25, na.rm = TRUE),
-    median = median(.data[[variable]], na.rm = TRUE),
-    mean = mean(.data[[variable]], na.rm = TRUE),
-    q3 = quantile(.data[[variable]], 0.75, na.rm = TRUE),
-    max = max(.data[[variable]], na.rm = TRUE))
-
-# format stats nicely for inline findings text 
-
-stats_fmt <- stats %>%
-  mutate(
-    across(
-      c(min, q1, median, mean, q3, max),
-      ~ sprintf("%.2f", .x)
-    )
-  )
-
-
-
-```
-
-*DR recommends this indicator for the dashboard:* 
+*DR Recommendation: **Publication. For each race, the average percentage point difference is not large, but the Latinx finding is somewhat notable. ** *
 
 *Findings* 
 
--   
+-   More counties have seen enrollment declines amongst the Latinx population compared to other racial groups.
+```{r, results='asis'}
+# Read once (swap in your actual table name)
+df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_race_county_jan27")
 
-*Summary statistics* 
+# Derive race/ethnicity groups from the *_rate_diff columns
+groups <- sub("_rate_diff$", "", grep("_rate_diff$", names(df_all), value = TRUE))
 
--   The 5 counties with the *lowest percent change* in enrollment were: `r top5`. 
--   The 5 counties with the *highest percent change* in enrollment were: `r bottom5`. 
-
-```{r}
-summary_tbl <- data.frame(
-  Min      = stats_fmt$min,
-  `25%`    = stats_fmt$q1,
-  Median   = stats_fmt$median,
-  Mean     = stats_fmt$mean,
-  `75%`    = stats_fmt$q3,
-  Max      = stats_fmt$max,
-  check.names = FALSE
+group_labels <- c(
+  nh_aian    = "Non-Hispanic AIAN",
+  nh_asian   = "Non-Hispanic Asian",
+  nh_black   = "Non-Hispanic Black",
+  latinx     = "Latinx",
+  unreported = "Unreported",
+  nh_white   = "Non-Hispanic White"
 )
 
-summary_tbl %>%
-  gt() %>%
-  tab_header(
-    title = "Percent Change in Medi-Cal Enrollment for Latinx",
-  ) %>%
-  cols_align(align = "center", columns = everything())
-```
+for (grp in groups) {
+  grp_name <- if (grp %in% names(group_labels)) group_labels[[grp]] else tools::toTitleCase(gsub("_", " ", grp))
 
-```{r}
-# Graph (I used conditional coloring for green == positive values, red == negative values) 
+  cat("\n\n#### ", grp_name, "\n\n")
 
-df %>% 
-   hchart(
-    type = "bar", 
-    hcaes(y = round(.data[[variable]], 2), 
-          x = county_name),
+  # Step 1: subset to this group
+  df <- df_all %>% select(1:3, starts_with(paste0(grp, "_")))
 
-    color = "#2E8B57",
-    negativeColor = "#C0392B",
-
-    tooltip = list(
-      pointFormat = "Rate of Latinx Medi-Cal Enrollment 2025: {point.latinx_rate_2025_06:.0f}%<br>
-      Rate of Latinx Medi-Cal Enrollment 2026: {point.latinx_rate_2026_10:.0f}%")) %>% ## make sure to change tooltip to match what variable you want to pull 
-  hc_tooltip(crosshairs = TRUE) %>% 
-  
-  hc_xAxis( title = list(text = ""),
-            labels=list(style=list(fontSize='15px'))) %>% 
-  
-  hc_yAxis( title = list(text = ""),
-            labels = list(format = "{value}")) %>%  
-  
-  # title elements: make sure to change title text accordingly
-  hc_title(
-    text = paste0("Difference in Medi-Cal Enrollment Rate for Latinx Enrollees"), 
-    align = "left", 
-    style = list(useHTML = TRUE, fontWeight = "bold", fontSize='30px')
-  ) %>%
-    # subtitle elements: make sure to change subtitle text accordingly
-  hc_subtitle(
-    text = paste0("Difference in enrollment rates for Latinx enrollees from ",before," to ",after),
-    align = "left", 
-    style = list(useHTML = TRUE, fontWeight = "bold", fontSize='15px')
-  ) 
-
-
-
-```
-
-#### NH-White Enrollees
-
-```{r}
-
-# Step 1: Read in relational table
-
-df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_race_county_jan27")
-
-# Step 2: Pre-define variable of interest you are visualizing / exploring for findings
-
-variable <- "nh_white_rate_diff"
-
-# Step 3: Isolate just the top 5 and bottom 5 counties for your measurement to add to findings
-
-top5 <- df %>%
-  slice_max(.data[[variable]], n = 5, with_ties = FALSE) %>%
-  mutate(label = paste0(
-    county_name, " (",
-    round(.data[[variable]], 2), ")"
-  )) %>%
-  pull(label) %>%
-  paste(collapse = ", ")
-
-bottom5 <- df %>%
-  slice_min(.data[[variable]], n = 5, with_ties = FALSE) %>%
-  mutate(label = paste0(
-    county_name, " (",
-    round(.data[[variable]], 2), ")"
-  )) %>%
-  pull(label) %>%
-  paste(collapse = ", ")
-
-# Step 4: Calculate summary stats for measurement of interest: percent change in enrollment
-
-stats <- df %>%
-  summarise(
-    min = min(.data[[variable]], na.rm = TRUE),
-    q1 = quantile(.data[[variable]], 0.25, na.rm = TRUE),
-    median = median(.data[[variable]], na.rm = TRUE),
-    mean = mean(.data[[variable]], na.rm = TRUE),
-    q3 = quantile(.data[[variable]], 0.75, na.rm = TRUE),
-    max = max(.data[[variable]], na.rm = TRUE))
-
-# format stats nicely for inline findings text 
-
-stats_fmt <- stats %>%
-  mutate(
-    across(
-      c(min, q1, median, mean, q3, max),
-      ~ sprintf("%.2f", .x)
-    )
+  # Step 2: variables of interest
+  variable <- paste0(grp, "_rate_diff")
+  variable_label <- paste0("Percentage point difference in Medi-Cal enrollment rate for ", grp_name)
+  tooltip_label <- paste0(
+    "Rate 2025: {point.", grp, "_rate_2025_06:.0f}%<br>",
+    "Rate 2026: {point.", grp, "_rate_2026_10:.0f}%<br>",
+    "Percentage pt. difference: {point.", variable, ":,.1f}"
   )
 
+  # Step 3: summary table
+  print(get_summary_table(df, variable, variable_label))
 
-
+  # Step 4: chart
+  print(htmltools::tagList(get_chart(df, variable, tooltip_label)))
+}
 ```
 
-*DR recommends this indicator for the dashboard:* 
 
-*Findings* 
+### Enrollment: By Aid Category {.tabset}
+*DR Recommendation: **None. For each aid category, the average percentage point difference is not large. ** *
 
--   
+*Background*
 
-*Summary statistics* 
+-   Adoption/Foster Care: Given to adopted youth regardless of income 
+-   CHIP: provides low-cost health coverage to children and pregnant women in families that earn too much money to qualify for Medicaid 
 
--   The 5 counties with the *lowest percent change* in enrollment were: `r top5`. 
--   The 5 counties with the *highest percent change* in enrollment were: `r bottom5`. 
+```{r, results='asis'}
+# Read once
+df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_aid_county_jan27")
 
-```{r}
-summary_tbl <- data.frame(
-  Min      = stats_fmt$min,
-  `25%`    = stats_fmt$q1,
-  Median   = stats_fmt$median,
-  Mean     = stats_fmt$mean,
-  `75%`    = stats_fmt$q3,
-  Max      = stats_fmt$max,
-  check.names = FALSE
+# Derive aid categories from the *_diff columns
+aid_cats <- sub("_diff$", "", grep("_diff$", names(df_all), value = TRUE))
+
+# Display names for the section headers and labels
+aid_labels <- c(
+  aca_exp_adult   = "ACA Expansion Adult",
+  adopt_foster    = "Adoption / Foster Care",
+  chip            = "CHIP",
+  ltc             = "Long-Term Care",
+  other           = "Other",
+  parent_caretaker = "Parent / Caretaker",
+  senior_disabled = "Senior / Disabled"
 )
 
-summary_tbl %>%
-  gt() %>%
-  tab_header(
-    title = "Percent Change in Medi-Cal Enrollment for NH White",
-  ) %>%
-  cols_align(align = "center", columns = everything())
+for (aid in aid_cats) {
+  aid_name <- if (aid %in% names(aid_labels)) aid_labels[[aid]] else tools::toTitleCase(gsub("_", " ", aid))
+
+  cat("\n\n#### ", aid_name, "\n\n")
+
+  # Step 1: subset to this aid category
+  df <- df_all %>% select(1:3, starts_with(paste0(aid, "_")))
+
+  # Step 2: variables of interest
+  variable <- paste0(aid, "_diff")
+  variable_label <- paste0("Percentage point difference in Medi-Cal enrollment rate for ", aid_name)
+  tooltip_label <- paste0(
+    "Rate 2025: {point.", aid, "_rate_2025_06:.1f}%<br>",
+    "Rate 2026: {point.", aid, "_rate_2026_10:.1f}%<br>",
+    "Percentage pt. difference: {point.", variable, ":,.1f}"
+  )
+
+  # Step 3: summary table
+  print(get_summary_table(df, variable, variable_label))
+  
+  # Step 4: Display chart
+  print(tagList(get_chart(df, variable, tooltip_label)))
+}
 ```
 
-```{r}
-# Graph (I used conditional coloring for green == positive values, red == negative values) 
 
-df %>% 
-   hchart(
-    type = "bar", 
-    hcaes(y = round(.data[[variable]], 2), 
-          x = county_name),
+### Enrollment: By Language Spoken  {.tabset}
+*DR Recommendation: **Pulication. For each language category, the average percentage point difference is not large, but the Latinx finding is somewhat notable. ** *
 
-    color = "#2E8B57",
-    negativeColor = "#C0392B",
+*Findings*
 
-    tooltip = list(
-      pointFormat = "Rate of NH-White Medi-Cal Enrollment 2025: {point.nh_white_rate_2025_06:.0f}%<br>
-      Rate of NH-White Medi-Cal Enrollment 2026: {point.nh_white_rate_2026_10:.0f}%")) %>% ## make sure to change tooltip to match what variable you want to pull 
-  hc_tooltip(crosshairs = TRUE) %>% 
-  
-  hc_xAxis( title = list(text = ""),
-            labels=list(style=list(fontSize='15px'))) %>% 
-  
-  hc_yAxis( title = list(text = ""),
-            labels = list(format = "{value}")) %>%  
-  
-  # title elements: make sure to change title text accordingly
-  hc_title(
-    text = paste0("Difference in Medi-Cal Enrollment Rate for NH-White Enrollees"), 
-    align = "left", 
-    style = list(useHTML = TRUE, fontWeight = "bold", fontSize='30px')
-  ) %>%
-    # subtitle elements: make sure to change subtitle text accordingly
-  hc_subtitle(
-    text = paste0("Difference in enrollment rates for NH-White enrollees from ",before," to ",after),
-    align = "left", 
-    style = list(useHTML = TRUE, fontWeight = "bold", fontSize='15px')
-  ) 
+-   More counties have seen enrollment declines amongst the Spanish-speaking population compared to other language groups.
+```{r, results='asis'}
+# Read once
+df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_lang_county_jan27")
 
+# Derive languages from the *_diff columns
+languages <- sub("_diff$", "", grep("_diff$", names(df_all), value = TRUE))
 
-```
+# Optional: nicer display names (anything not listed falls back to title case)
+lang_labels <- c(
+  asl = "ASL", other_chinese = "Other Chinese", other_noneng = "Other Non-English",
+  other_sign = "Other Sign Language", unknown = "Unknown"
+)
 
-### Enrollment: By Aid Category
+for (lang in languages) {
+  lang_name <- if (lang %in% names(lang_labels)) lang_labels[[lang]] else tools::toTitleCase(lang)
 
-*NOTE for AV: I would add a quick table here for what all the AID categories are, something like table(df\$aid_category)*
+  cat("\n\n#### ", lang_name, "\n\n")
 
-```{r}
+  # Step 1: subset to this language
+  df <- df_all %>% select(1:3, starts_with(paste0(lang, "_")))
 
-```
+  # Step 2: variables of interest
+  variable <- paste0(lang, "_diff")
+  variable_label <- paste0("Percentage point difference in Medi-Cal enrollment for ",
+                           lang_name, "-speaking population")
+  tooltip_label <- paste0(
+    "Rate 2025: {point.", lang, "_rate_2025_06:.1f}%<br>",
+    "Rate 2026: {point.", lang, "_rate_2026_10:.1f}%<br>",
+    "Percentage pt. difference: {point.", variable, ":,.1f}"
+  )
 
-### Enrollment: By Language Spoken
-
-```{r}
-
+  # Step 3: summary table
+  print(get_summary_table(df, variable, variable_label))
+    
+  # Step 4: chart
+  print(htmltools::tagList(get_chart(df, variable, tooltip_label)))
+}
 ```
 
 # CalFresh Indicators
 
 ### Total Enrollment
 
+*DR Recommendation: **dashboard** *
+
+*Findings* 
+
+-   All but 2 counties experienced a decline in CalFresh enrollment. 
+-   Half of CA counties experienced enrollment declines over 5%. 
+-   1 in 4 counties experienced enrollment declines over 7%.
+
+```{r}
+# Step 1: Read in relational table
+df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_calfresh_totalenrollment_county_jan27")
+
+# Step 2: Pre-define variable of interest you are visualizing / exploring for findings
+variable <- "calfresh_enrollment_pct_change"
+variable_label<-"Percent change in CalFresh total enrollment" 
+tooltip_label <-"2025 enrollment: {point.calfresh_enrollment_2025_06:,.0f}<br>
+                2026 enrollment: {point.calfresh_enrollment_2026_08:,.0f}<br>
+                Percent change: {point.calfresh_enrollment_pct_change:,.1f}% "
+
+# Step 3: Calculate summary stats for measurement of interest
+get_summary_table(df, variable, variable_label)
+
+# Step 4: Display chart
+get_chart(df, variable, tooltip_label)
+```
+
 ### Total Applications Received
+
+*DR Recommendation: **None** *
+
+*Findings* 
+
+-   1 in 4 counties experienced over 7% increases in the number of CalFresh applications received.
+
+```{r}
+# Step 1: Read in relational table
+df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_calfresh_applications_received_county_jan27")
+
+# Step 2: Pre-define variable of interest you are visualizing / exploring for findings
+variable <- "calfresh_applications_received_pct_change"
+variable_label<-"Percent change in CalFresh total applications received" 
+tooltip_label <-"2025 applications: {point.calfresh_applications_received_2025_06:,.0f}<br>
+                2026 applications: {point.calfresh_applications_received_2026_08:,.0f}<br>
+                Percent change: {point.calfresh_applications_received_pct_change:,.1f}% "
+
+# Step 3: Calculate summary stats for measurement of interest
+get_summary_table(df, variable, variable_label)
+
+# Step 4: Display chart
+get_chart(df, variable, tooltip_label)
+```
 
 ### Application Denial Rate
 
-### Application Ineligibility Denial Rate
+*DR Recommendation: **None** *
 
-# DR Findings and Recommendations
-## Medi-Cal Total Enrollment
+*Findings* 
 
-*DR recommends this indicator for the dashboard:* **Yes**
-
--   Every California county experienced a decline in Medi-Cal enrollment
-
-## CalFresh Total Enrollment
-
-*DR recommends this indicator for the dashboard:* **Yes**
-
--   
+-   1 in 4 counties experienced over 7% increases in the number of CalFresh applications received.
