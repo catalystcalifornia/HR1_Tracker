@@ -80,7 +80,7 @@ get_summary_table <- function(df, variable, variable_label){
     mutate(
       across(
         c(min, q1, median, mean, q3, max),
-        ~ sprintf("%.1f%%", .x)
+        ~ round(.x, 2)
       )
     )
   
@@ -186,7 +186,7 @@ The expansion population consists of Californians who are noncitizens.
 
 *Findings* 
 
--   Half of CA counties experienced enrollment declines of over 20% for the expansion population.
+-   Half of CA counties experienced enrollment declines over 20% for the expansion population.
 -   On average, enrollment declines across counties are much higher for the expansion population (-21.6%), compared to the total population (-9.5%). 
 
 ```{r}
@@ -230,16 +230,17 @@ get_summary_table(df, variable, variable_label)
 get_chart(df, variable, tooltip_label)
 ```
 
-### Enrollment: By Race {.tabset}
+### Enrollment By Race {.tabset}
 
-*DR Recommendation: **Publication. For each race, the average percentage point difference is not large, but the Latinx finding is somewhat notable. ** *
+*DR Recommendation: **Publication. For each race, the average percentage point difference is not large, but the Latinx finding is notable. ** *
 
 *Findings* 
 
--   More counties have seen enrollment declines amongst the Latinx population compared to other racial groups.
+-   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any  racial group.
 ```{r, results='asis'}
 # Read once (swap in your actual table name)
-df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_race_county_jan27")
+df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_race_county_jan27") %>%
+  filter(county_name != "STATEWIDE")
 
 # Derive race/ethnicity groups from the *_rate_diff columns
 groups <- sub("_rate_diff$", "", grep("_rate_diff$", names(df_all), value = TRUE))
@@ -252,6 +253,8 @@ group_labels <- c(
   unreported = "Unreported",
   nh_white   = "Non-Hispanic White"
 )
+
+county_counts <- list()
 
 for (grp in groups) {
   grp_name <- if (grp %in% names(group_labels)) group_labels[[grp]] else tools::toTitleCase(gsub("_", " ", grp))
@@ -274,12 +277,39 @@ for (grp in groups) {
   print(get_summary_table(df, variable, variable_label))
 
   # Step 4: chart
-  print(htmltools::tagList(get_chart(df, variable, tooltip_label)))
+  print(tagList(get_chart(df, variable, tooltip_label)))
+  
+  # Get number of counties with enrollment declines for each race
+  n_neg   <- sum(df[[variable]] < 0, na.rm = TRUE)
+  n_valid <- sum(!is.na(df[[variable]]))
+
+  county_counts[[grp_name]] <- list(
+    n_neg   = n_neg,
+    n_valid = n_valid,
+    rate    = n_neg / n_valid * 100
+  )
 }
+num_counties <- bind_rows(county_counts, .id = "race") %>% arrange(desc(rate))
+```
+
+### Table: Enrollment By Race
+```{r}
+num_counties %>%
+  gt() %>%
+  tab_header(title = "Number of counties with enrollment declines for each race") %>%
+  cols_label(
+    race    = "Race",
+    n_neg   = "Number of counties with enrollment declines",
+    n_valid = "Total number of counties",
+    rate    = "Rate of counties with enrollment declines"
+  ) %>%
+  cols_align(align = "center", columns = everything()) %>%
+  fmt_number(columns = rate, decimals = 1) %>%
+  tab_options(table.font.size = px(12))
 ```
 
 
-### Enrollment: By Aid Category {.tabset}
+### Enrollment By Aid Category {.tabset}
 *DR Recommendation: **None. For each aid category, the average percentage point difference is not large. ** *
 
 *Background*
@@ -305,6 +335,8 @@ aid_labels <- c(
   senior_disabled = "Senior / Disabled"
 )
 
+county_counts <- list()
+
 for (aid in aid_cats) {
   aid_name <- if (aid %in% names(aid_labels)) aid_labels[[aid]] else tools::toTitleCase(gsub("_", " ", aid))
 
@@ -327,16 +359,43 @@ for (aid in aid_cats) {
   
   # Step 4: Display chart
   print(tagList(get_chart(df, variable, tooltip_label)))
+  
+  # Get number of counties with enrollment declines for each group
+  n_neg   <- sum(df[[variable]] < 0, na.rm = TRUE)
+  n_valid <- sum(!is.na(df[[variable]]))
+
+  county_counts[[aid_name]] <- list(
+    n_neg   = n_neg,
+    n_valid = n_valid,
+    rate    = n_neg / n_valid * 100
+  )
 }
+
+num_counties <- bind_rows(county_counts, .id = "aid") %>% arrange(desc(rate))
 ```
 
+### Table: Enrollment By Aid Category
+```{r}
+num_counties %>%
+  gt() %>%
+  tab_header(title = "Number of counties with enrollment declines for each aid category") %>%
+  cols_label(
+    aid    = "Aid Category",
+    n_neg   = "Number of counties with enrollment declines",
+    n_valid = "Total number of counties",
+    rate    = "Rate of counties with enrollment declines"
+  ) %>%
+  cols_align(align = "center", columns = everything()) %>%
+  fmt_number(columns = rate, decimals = 1) %>%
+  tab_options(table.font.size = px(12))
+```
 
-### Enrollment: By Language Spoken  {.tabset}
-*DR Recommendation: **Pulication. For each language category, the average percentage point difference is not large, but the Latinx finding is somewhat notable. ** *
+### Enrollment By Language Spoken  {.tabset}
+*DR Recommendation: **Publication. For each language category, the average percentage point difference is not large, but the Spanish finding is notable. ** *
 
 *Findings*
 
--   More counties have seen enrollment declines amongst the Spanish-speaking population compared to other language groups.
+-   85% of counties have seen enrollment declines amongst the Spanish-speaking population, the largest amongst other language groups.
 ```{r, results='asis'}
 # Read once
 df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_lang_county_jan27")
@@ -349,6 +408,8 @@ lang_labels <- c(
   asl = "ASL", other_chinese = "Other Chinese", other_noneng = "Other Non-English",
   other_sign = "Other Sign Language", unknown = "Unknown"
 )
+
+county_counts <- list()
 
 for (lang in languages) {
   lang_name <- if (lang %in% names(lang_labels)) lang_labels[[lang]] else tools::toTitleCase(lang)
@@ -373,7 +434,35 @@ for (lang in languages) {
     
   # Step 4: chart
   print(htmltools::tagList(get_chart(df, variable, tooltip_label)))
+    
+  # Get number of counties with enrollment declines for each group
+  n_neg   <- sum(df[[variable]] < 0, na.rm = TRUE)
+  n_valid <- sum(!is.na(df[[variable]]))
+
+  county_counts[[lang_name]] <- list(
+    n_neg   = n_neg,
+    n_valid = n_valid,
+    rate    = n_neg / n_valid * 100
+  )
 }
+
+num_counties <- bind_rows(county_counts, .id = "language") %>% arrange(desc(rate))
+```
+
+### Table: Enrollment By Language Spoken
+```{r}
+num_counties %>%
+  gt() %>%
+  tab_header(title = "Number of counties with enrollment declines for each language spoken") %>%
+  cols_label(
+    language    = "Language spoken",
+    n_neg   = "Number of counties with enrollment declines",
+    n_valid = "Total number of counties",
+    rate    = "Rate of counties with enrollment declines"
+  ) %>%
+  cols_align(align = "center", columns = everything()) %>%
+  fmt_number(columns = rate, decimals = 1) %>%
+  tab_options(table.font.size = px(12))
 ```
 
 # CalFresh Indicators
@@ -384,7 +473,7 @@ for (lang in languages) {
 
 *Findings* 
 
--   All but 2 counties experienced a decline in CalFresh enrollment. 
+-   All but 2 counties experienced declines in CalFresh enrollment. 
 -   Half of CA counties experienced enrollment declines over 5%. 
 -   1 in 4 counties experienced enrollment declines over 7%.
 
@@ -398,6 +487,32 @@ variable_label<-"Percent change in CalFresh total enrollment"
 tooltip_label <-"2025 enrollment: {point.calfresh_enrollment_2025_06:,.0f}<br>
                 2026 enrollment: {point.calfresh_enrollment_2026_08:,.0f}<br>
                 Percent change: {point.calfresh_enrollment_pct_change:,.1f}% "
+
+# Step 3: Calculate summary stats for measurement of interest
+get_summary_table(df, variable, variable_label)
+
+# Step 4: Display chart
+get_chart(df, variable, tooltip_label)
+```
+
+### Dollars per enrollee
+
+*DR Recommendation: **dashboard** *
+
+*Findings* 
+
+-   All but 2 counties decreased the average monthly benefit amount per enrollee.
+
+```{r}
+# Step 1: Read in relational table
+df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_calfresh_dollars_per_enrollee_county_jan27")
+
+# Step 2: Pre-define variable of interest you are visualizing / exploring for findings
+variable <- "calfresh_dollars_per_enrollee_diff"
+variable_label<-"Difference in dollars per enrollee between June 2025 and August 2026, adjusted for inflation" 
+tooltip_label <-"2025 dollars per enrollee: ${point.calfresh_dollars_per_enrollee_real_2025_06:,.2f}<br>
+                2026 dollars per enrollee: ${point.calfresh_dollars_per_enrollee_2026_08:,.2f}<br>
+                Difference in dollars per enrollee: {point.calfresh_dollars_per_enrollee_diff:,.2f} "
 
 # Step 3: Calculate summary stats for measurement of interest
 get_summary_table(df, variable, variable_label)
@@ -434,8 +549,99 @@ get_chart(df, variable, tooltip_label)
 
 ### Application Denial Rate
 
-*DR Recommendation: **None** *
+*DR Recommendation: **None, the denial rate has decreased in most counties.** *
+
+```{r}
+# Step 1: Read in relational table
+df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_calfresh_applications_denied_county_jan27")
+
+# Step 2: Pre-define variable of interest you are visualizing / exploring for findings
+variable <- "calfresh_denial_rate_diff"
+variable_label<-"Percent change in CalFresh total applications denied" 
+tooltip_label <-"2025 applications: {point.calfresh_applications_denied_2025_06:,.0f}<br>
+                2026 applications: {point.calfresh_applications_denied_2026_08:,.0f}<br>
+                Percentage pt. difference: {point.calfresh_denial_rate_diff:,.1f}% "
+
+# Step 3: Calculate summary stats for measurement of interest
+get_summary_table(df, variable, variable_label)
+
+# Step 4: Display chart
+get_chart(df, variable, tooltip_label)
+```
+
+### Application Ineligibility Denial Rate
+
+*DR Recommendation: **None, the ineligibility denial rate varies across counties and the ineligibility counts are low.** *
+
+```{r}
+# Step 1: Read in relational table
+df<-dbGetQuery(con, "SELECT * FROM dashboard.rel_calfresh_apps_denied_ineligible_county_jan27")
+
+# Step 2: Pre-define variable of interest you are visualizing / exploring for findings
+variable <- "calfresh_ineligible_denial_rate_diff"
+variable_label<-"Percent change in CalFresh total applications denied" 
+tooltip_label <-"2025 applications: {point.calfresh_denial_reason_ineligible_2025_06:,.0f}<br>
+                2026 applications: {point.calfresh_denial_reason_ineligible_2026_08:,.0f}<br>
+                Percentage pt. difference: {point.calfresh_ineligible_denial_rate_diff:,.1f}% "
+
+# Step 3: Calculate summary stats for measurement of interest
+get_summary_table(df, variable, variable_label)
+
+# Step 4: Display chart
+get_chart(df, variable, tooltip_label)
+```
+
+# DR Recommendations
+
+## Medi-Cal
+
+### Total Enrollment
+*DR Recommendation: **dashboard** *
 
 *Findings* 
 
--   1 in 4 counties experienced over 7% increases in the number of CalFresh applications received.
+-   Every county experienced a decline in Medi-Cal enrollment. 
+-   Half of CA counties experienced enrollment declines over 9%. 
+
+### Enrollment: Total Expansion Population
+*DR Recommendation: **dashboard** *
+
+*Findings* 
+
+-   Half of CA counties experienced enrollment declines over 20% for the expansion population.
+-   On average, enrollment declines across counties are much higher for the expansion population (-21.6%), compared to the total population (-9.5%). 
+
+### Enrollment By Race 
+
+*DR Recommendation: **Publication. For each race, the average percentage point difference is not large, but the Latinx finding is notable. ** *
+
+*Findings* 
+
+-   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any  racial group.
+
+### Enrollment By Language Spoken  
+*DR Recommendation: **Publication. For each language category, the average percentage point difference is not large, but the Spanish finding is notable. ** *
+
+*Findings*
+
+-   85% of counties have seen enrollment declines amongst the Spanish-speaking population, the largest amongst other language groups.
+
+## CalFresh 
+
+### Total Enrollment
+
+*DR Recommendation: **dashboard** *
+
+*Findings* 
+
+-   All but 2 counties experienced declines in CalFresh enrollment. 
+-   Half of CA counties experienced enrollment declines over 5%. 
+-   1 in 4 counties experienced enrollment declines over 7%.
+
+### Dollars per enrollee
+
+*DR Recommendation: **dashboard** *
+
+*Findings* 
+
+-   All but 2 counties decreased the average monthly benefit amount per enrollee.
