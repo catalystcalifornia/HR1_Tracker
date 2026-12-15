@@ -1,6 +1,6 @@
 ---
 title: "HR 1 Tracker Indicator Findings"
-subtitle: "Internal Use Only: NOT Fully QAed yet"
+subtitle: 
 date: "Last updated: `r format(Sys.time(), '%B %d, %Y')`"
 output:
   html_document:
@@ -191,7 +191,7 @@ Percentage point difference is calculated as $\text{Rate}_{2026} - \text{Rate}_{
 -   Senior/Disabled: To qualify, you must be at least one of the following: Age 65 and older, Blind, Disabled (including disabled children), Have a chronic, disabling condition that causes functional impairment expected to last at least 12 consecutive months or expected to result in death within 12 months
 -   CHIP: low-cost health coverage to children and pregnant women in families that earn too much money to qualify for Medicaid 
 -   Parent/Caretaker: parent or caretaker relative of at least one child under the age of 19 (or under 21 if a full-time student)
--   Adoption/Foster Care: Given to adopted youth regardless of income 
+-   Adoption/Foster Care: Young adults who were in foster care at age 18 or older may be eligible for the Medi-Cal program for former foster youth (FFY) until age 26 regardless of income.
 
 *Findings*
 
@@ -462,7 +462,7 @@ num_counties %>%
 -   Senior/Disabled: To qualify, you must be at least one of the following: Age 65 and older, Blind, Disabled (including disabled children), Have a chronic, disabling condition that causes functional impairment expected to last at least 12 consecutive months or expected to result in death within 12 months
 -   CHIP: low-cost health coverage to children and pregnant women in families that earn too much money to qualify for Medicaid 
 -   Parent/Caretaker: parent or caretaker relative of at least one child under the age of 19 (or under 21 if a full-time student)
--   Adoption/Foster Care: Given to adopted youth regardless of income 
+-   Adoption/Foster Care: Young adults who were in foster care at age 18 or older may be eligible for the Medi-Cal program for former foster youth (FFY) until age 26 regardless of income.
 
 *Findings*
 
