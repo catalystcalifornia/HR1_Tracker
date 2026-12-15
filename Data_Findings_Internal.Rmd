@@ -148,12 +148,83 @@ get_chart <- function(df, variable, variable_label, tooltip_label){
 Percent change is calculated as $\frac{Number_{2026} - Number_{2025}}{Number_{2025}} \times 100$. <br><br>
 Percentage point difference is calculated as $\text{Rate}_{2026} - \text{Rate}_{2025}$
 
+# DR Recommendations
+
+## Medi-Cal
+
+### Total Enrollment
+*DR Recommendation: **Recommended for dashboard and publication** *
+
+*Findings* 
+
+-   Every county experienced a decline in Medi-Cal enrollment. 
+-   Half of CA counties experienced enrollment declines over 9%. 
+
+### Enrollment: Total Expansion Population
+*DR Recommendation: **Recommended for dashboard and publication** *
+
+*Findings* 
+
+-   Half of CA counties experienced enrollment declines over 20% for the expansion population.
+-   On average, enrollment declines across counties are much higher for the expansion population (-21.6%), compared to the total population (-9.5%). 
+
+### Enrollment By Race 
+
+*DR Recommendation: **Recommended for dashboard and publication. For each race, the average percentage point difference is not large, but the Latinx finding is notable. ** *
+
+*Findings* 
+
+-   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any  racial group.
+
+### Enrollment By Language Spoken  
+*DR Recommendation: **Recommended for publication, maybe put on the dashboard. For each language category, the average percentage point difference is not large, but the Spanish finding is notable. ** *
+
+*Findings*
+
+-   86% of counties have seen enrollment declines amongst the Spanish-speaking population, the largest amongst other language groups.
+
+### Enrollment By Aid Category 
+*DR Recommendation: **None, for each aid category, the average percentage point difference is not large. However, DR would like other departments' opinions on whether we are interested in any of the aid category populations - particularly, the CHIP, Parent/Caretaker, and Senior/Disabled population since the findings are consistent across most, if not all, counties.** *
+
+*Background*
+
+-   Senior/Disabled: To qualify, you must be at least one of the following: Age 65 and older, Blind, Disabled (including disabled children), Have a chronic, disabling condition that causes functional impairment expected to last at least 12 consecutive months or expected to result in death within 12 months
+-   CHIP: low-cost health coverage to children and pregnant women in families that earn too much money to qualify for Medicaid 
+-   Parent/Caretaker: parent or caretaker relative of at least one child under the age of 19 (or under 21 if a full-time student)
+-   Adoption/Foster Care: Given to adopted youth regardless of income 
+
+*Findings*
+
+-   All counties have experienced enrollment increases for the Senior/Disabled population.
+-   Nearly every county has experienced enrollment declines for the Parent/Caretaker population.
+-   Nearly every county has experienced enrollment increases for the CHIP population.
+
+## CalFresh 
+
+### Total Enrollment
+
+*DR Recommendation: **Recommended for dashboard and publication** *
+
+*Findings* 
+
+-   All but 2 counties experienced declines in CalFresh enrollment. 
+-   Over half of CA counties experienced enrollment declines over 5%. 
+-   1 in 3 counties experienced enrollment declines over 7%.
+
+### Dollars per enrollee
+
+*DR Recommendation: **Recommended for dashboard and publication** *
+
+*Findings* 
+
+-   All but 2 counties decreased the average monthly benefit amount per enrollee.
+
 # Medi-Cal Indicators
 
 
 ### Total Enrollment
 
-*DR Recommendation: **dashboard** *
+*DR Recommendation: **Recommended for dashboard and publication** *
 
 *Findings* 
 
@@ -182,7 +253,7 @@ get_chart(df, variable, variable_label, tooltip_label)
 ### Enrollment: Total Expansion Population
 The expansion population consists of Californians who are noncitizens.  
 
-*DR Recommendation: **dashboard** *
+*DR Recommendation: **Recommended for dashboard and publication** *
 
 *Findings* 
 
@@ -232,7 +303,7 @@ get_chart(df, variable, variable_label, tooltip_label)
 
 ### Enrollment By Race {.tabset}
 
-*DR Recommendation: **Publication. For each race, the average percentage point difference is not large, but the Latinx finding is notable. ** *
+*DR Recommendation: **Recommended for dashboard and publication. For each race, the average percentage point difference is not large, but the Latinx finding is notable. ** *
 
 *Findings* 
 
@@ -308,14 +379,96 @@ num_counties %>%
   tab_options(table.font.size = px(12))
 ```
 
+### Enrollment By Language Spoken  {.tabset}
+*DR Recommendation: **Recommended for dashboard and publication. For each language category, the average percentage point difference is not large, but the Spanish finding is notable. ** *
+
+*Findings*
+
+-   86% of counties have seen enrollment declines amongst the Spanish-speaking population, the largest amongst other language groups.
+```{r, results='asis'}
+# Read once
+df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_lang_county_jan27")
+
+# Derive languages from the *_diff columns
+languages <- sub("_diff$", "", grep("_diff$", names(df_all), value = TRUE))
+
+# Optional: nicer display names (anything not listed falls back to title case)
+lang_labels <- c(
+  asl = "ASL", other_chinese = "Other Chinese", other_noneng = "Other Non-English",
+  other_sign = "Other Sign Language", unknown = "Unknown"
+)
+
+county_counts <- list()
+
+for (lang in languages) {
+  lang_name <- if (lang %in% names(lang_labels)) lang_labels[[lang]] else tools::toTitleCase(lang)
+
+  cat("\n\n#### ", lang_name, "\n\n")
+
+  # Step 1: subset to this language
+  df <- df_all %>% select(1:3, starts_with(paste0(lang, "_")))
+
+  # Step 2: variables of interest
+  variable <- paste0(lang, "_diff")
+  variable_label <- paste0("Percentage point difference in Medi-Cal enrollment for ",
+                           lang_name, "-speaking population")
+  tooltip_label <- paste0(
+    "Rate 2025: {point.", lang, "_rate_2025_06:.1f}%<br>",
+    "Rate 2026: {point.", lang, "_rate_2026_10:.1f}%<br>",
+    "Percentage pt. difference: {point.", variable, ":,.1f}"
+  )
+
+  # Step 3: summary table
+  print(get_summary_table(df, variable, variable_label))
+    
+  # Step 4: chart
+  print(htmltools::tagList(get_chart(df, variable, variable_label, tooltip_label)))
+    
+  # Get number of counties with enrollment declines for each group
+  n_neg   <- sum(df[[variable]] < 0, na.rm = TRUE)
+  n_valid <- sum(!is.na(df[[variable]]))
+
+  county_counts[[lang_name]] <- list(
+    n_neg   = n_neg,
+    n_valid = n_valid,
+    rate    = n_neg / n_valid * 100
+  )
+}
+
+num_counties <- bind_rows(county_counts, .id = "language") %>% arrange(desc(rate))
+```
+
+### Table: Enrollment By Language Spoken
+```{r}
+num_counties %>%
+  gt() %>%
+  tab_header(title = "Number of counties with enrollment declines for each language spoken") %>%
+  cols_label(
+    language    = "Language spoken",
+    n_neg   = "Number of counties with enrollment declines",
+    n_valid = "Total number of counties",
+    rate    = "Rate of counties with enrollment declines"
+  ) %>%
+  cols_align(align = "center", columns = everything()) %>%
+  fmt_number(columns = rate, decimals = 1) %>%
+  tab_options(table.font.size = px(12))
+```
 
 ### Enrollment By Aid Category {.tabset}
-*DR Recommendation: **None. For each aid category, the average percentage point difference is not large. ** *
+*DR Recommendation: **None, for each aid category, the average percentage point difference is not large. However, DR would like other departments' opinions on whether we are interested in any of the aid category populations - particularly, the CHIP, Parent/Caretaker, and Senior/Disabled population since the findings are consistent across most, if not all, counties.** *
 
 *Background*
 
+-   Senior/Disabled: To qualify, you must be at least one of the following: Age 65 and older, Blind, Disabled (including disabled children), Have a chronic, disabling condition that causes functional impairment expected to last at least 12 consecutive months or expected to result in death within 12 months
+-   CHIP: low-cost health coverage to children and pregnant women in families that earn too much money to qualify for Medicaid 
+-   Parent/Caretaker: parent or caretaker relative of at least one child under the age of 19 (or under 21 if a full-time student)
 -   Adoption/Foster Care: Given to adopted youth regardless of income 
--   CHIP: provides low-cost health coverage to children and pregnant women in families that earn too much money to qualify for Medicaid 
+
+*Findings*
+
+-   All counties have experienced enrollment increases for the Senior/Disabled population.
+-   Nearly every county has experienced enrollment declines for the Parent/Caretaker population.
+-   Nearly every county has experienced enrollment increases for the CHIP population.
 
 ```{r, results='asis'}
 # Read once
@@ -390,86 +543,12 @@ num_counties %>%
   tab_options(table.font.size = px(12))
 ```
 
-### Enrollment By Language Spoken  {.tabset}
-*DR Recommendation: **Publication. For each language category, the average percentage point difference is not large, but the Spanish finding is notable. ** *
-
-*Findings*
-
--   86% of counties have seen enrollment declines amongst the Spanish-speaking population, the largest amongst other language groups.
-```{r, results='asis'}
-# Read once
-df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_lang_county_jan27")
-
-# Derive languages from the *_diff columns
-languages <- sub("_diff$", "", grep("_diff$", names(df_all), value = TRUE))
-
-# Optional: nicer display names (anything not listed falls back to title case)
-lang_labels <- c(
-  asl = "ASL", other_chinese = "Other Chinese", other_noneng = "Other Non-English",
-  other_sign = "Other Sign Language", unknown = "Unknown"
-)
-
-county_counts <- list()
-
-for (lang in languages) {
-  lang_name <- if (lang %in% names(lang_labels)) lang_labels[[lang]] else tools::toTitleCase(lang)
-
-  cat("\n\n#### ", lang_name, "\n\n")
-
-  # Step 1: subset to this language
-  df <- df_all %>% select(1:3, starts_with(paste0(lang, "_")))
-
-  # Step 2: variables of interest
-  variable <- paste0(lang, "_diff")
-  variable_label <- paste0("Percentage point difference in Medi-Cal enrollment for ",
-                           lang_name, "-speaking population")
-  tooltip_label <- paste0(
-    "Rate 2025: {point.", lang, "_rate_2025_06:.1f}%<br>",
-    "Rate 2026: {point.", lang, "_rate_2026_10:.1f}%<br>",
-    "Percentage pt. difference: {point.", variable, ":,.1f}"
-  )
-
-  # Step 3: summary table
-  print(get_summary_table(df, variable, variable_label))
-    
-  # Step 4: chart
-  print(htmltools::tagList(get_chart(df, variable, variable_label, tooltip_label)))
-    
-  # Get number of counties with enrollment declines for each group
-  n_neg   <- sum(df[[variable]] < 0, na.rm = TRUE)
-  n_valid <- sum(!is.na(df[[variable]]))
-
-  county_counts[[lang_name]] <- list(
-    n_neg   = n_neg,
-    n_valid = n_valid,
-    rate    = n_neg / n_valid * 100
-  )
-}
-
-num_counties <- bind_rows(county_counts, .id = "language") %>% arrange(desc(rate))
-```
-
-### Table: Enrollment By Language Spoken
-```{r}
-num_counties %>%
-  gt() %>%
-  tab_header(title = "Number of counties with enrollment declines for each language spoken") %>%
-  cols_label(
-    language    = "Language spoken",
-    n_neg   = "Number of counties with enrollment declines",
-    n_valid = "Total number of counties",
-    rate    = "Rate of counties with enrollment declines"
-  ) %>%
-  cols_align(align = "center", columns = everything()) %>%
-  fmt_number(columns = rate, decimals = 1) %>%
-  tab_options(table.font.size = px(12))
-```
 
 # CalFresh Indicators
 
 ### Total Enrollment
 
-*DR Recommendation: **dashboard** *
+*DR Recommendation: **Recommended for dashboard and publication.** *
 
 *Findings* 
 
@@ -497,7 +576,7 @@ get_chart(df, variable, variable_label, tooltip_label)
 
 ### Dollars per enrollee
 
-*DR Recommendation: **dashboard** *
+*DR Recommendation: **Recommended for dashboard and publication.** *
 
 *Findings* 
 
@@ -590,58 +669,3 @@ get_summary_table(df, variable, variable_label)
 # Step 4: Display chart
 get_chart(df, variable, variable_label, tooltip_label)
 ```
-
-# DR Recommendations
-
-## Medi-Cal
-
-### Total Enrollment
-*DR Recommendation: **dashboard** *
-
-*Findings* 
-
--   Every county experienced a decline in Medi-Cal enrollment. 
--   Half of CA counties experienced enrollment declines over 9%. 
-
-### Enrollment: Total Expansion Population
-*DR Recommendation: **dashboard** *
-
-*Findings* 
-
--   Half of CA counties experienced enrollment declines over 20% for the expansion population.
--   On average, enrollment declines across counties are much higher for the expansion population (-21.6%), compared to the total population (-9.5%). 
-
-### Enrollment By Race 
-
-*DR Recommendation: **Publication. For each race, the average percentage point difference is not large, but the Latinx finding is notable. ** *
-
-*Findings* 
-
--   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any  racial group.
-
-### Enrollment By Language Spoken  
-*DR Recommendation: **Publication. For each language category, the average percentage point difference is not large, but the Spanish finding is notable. ** *
-
-*Findings*
-
--   86% of counties have seen enrollment declines amongst the Spanish-speaking population, the largest amongst other language groups.
-
-## CalFresh 
-
-### Total Enrollment
-
-*DR Recommendation: **dashboard** *
-
-*Findings* 
-
--   All but 2 counties experienced declines in CalFresh enrollment. 
--   Over half of CA counties experienced enrollment declines over 5%. 
--   1 in 3 counties experienced enrollment declines over 7%.
-
-### Dollars per enrollee
-
-*DR Recommendation: **dashboard** *
-
-*Findings* 
-
--   All but 2 counties decreased the average monthly benefit amount per enrollee.
