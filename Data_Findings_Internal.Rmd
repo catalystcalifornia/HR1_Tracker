@@ -103,13 +103,13 @@ get_summary_table <- function(df, variable, variable_label){
   return(tbl)
 }
 
-get_chart <- function(df, variable, tooltip_label){
+get_chart <- function(df, variable, variable_label, tooltip_label){
   chart <- df %>% 
     filter(!is.na(.data[[variable]])) %>%
     arrange(.data[[variable]]) %>% 
     hchart(
       type = "bar",
-      hcaes(y = round(.data[[variable]], 2), x = county_name),
+      hcaes(y = round(.data[[variable]], 1), x = county_name),
       color = "#2E8B57",
       negativeColor = "#C0392B",
       tooltip = list(
@@ -131,7 +131,7 @@ get_chart <- function(df, variable, tooltip_label){
     ) %>% 
     hc_yAxis(
       title = list(text = ""),
-      labels = list(format = "{value}%")
+      labels = list(format = "{value}")
     ) %>% 
     hc_title(
       text = variable_label,
@@ -175,7 +175,7 @@ tooltip_label <-"2025 enrollment: {point.medical_enrollment_2025_06:,.0f}<br>
 get_summary_table(df, variable, variable_label)
 
 # Step 4: Display chart
-get_chart(df, variable, tooltip_label)
+get_chart(df, variable, variable_label, tooltip_label)
 ```
 
 
@@ -204,7 +204,7 @@ tooltip_label <- "2025 enrollment: {point.expansion_total_2025_06:,.0f}<br>
 get_summary_table(df, variable, variable_label)
 
 # Step 4: Display chart
-get_chart(df, variable, tooltip_label)
+get_chart(df, variable, variable_label, tooltip_label)
 ```
 
 ### Enrollment: Expansion Population Age 0-19
@@ -227,7 +227,7 @@ tooltip_label <- "2025 enrollment: {point.expansion_youth_2025_06:,.0f}<br>
 get_summary_table(df, variable, variable_label)
 
 # Step 4: Display chart
-get_chart(df, variable, tooltip_label)
+get_chart(df, variable, variable_label, tooltip_label)
 ```
 
 ### Enrollment By Race {.tabset}
@@ -236,7 +236,7 @@ get_chart(df, variable, tooltip_label)
 
 *Findings* 
 
--   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any  racial group.
+-   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any racial group.
 ```{r, results='asis'}
 # Read once (swap in your actual table name)
 df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_race_county_jan27") %>%
@@ -277,7 +277,7 @@ for (grp in groups) {
   print(get_summary_table(df, variable, variable_label))
 
   # Step 4: chart
-  print(tagList(get_chart(df, variable, tooltip_label)))
+  print(tagList(get_chart(df, variable, variable_label, tooltip_label)))
   
   # Get number of counties with enrollment declines for each race
   n_neg   <- sum(df[[variable]] < 0, na.rm = TRUE)
@@ -358,7 +358,7 @@ for (aid in aid_cats) {
   print(get_summary_table(df, variable, variable_label))
   
   # Step 4: Display chart
-  print(tagList(get_chart(df, variable, tooltip_label)))
+  print(tagList(get_chart(df, variable, variable_label, tooltip_label)))
   
   # Get number of counties with enrollment declines for each group
   n_neg   <- sum(df[[variable]] < 0, na.rm = TRUE)
@@ -395,7 +395,7 @@ num_counties %>%
 
 *Findings*
 
--   85% of counties have seen enrollment declines amongst the Spanish-speaking population, the largest amongst other language groups.
+-   86% of counties have seen enrollment declines amongst the Spanish-speaking population, the largest amongst other language groups.
 ```{r, results='asis'}
 # Read once
 df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_lang_county_jan27")
@@ -433,7 +433,7 @@ for (lang in languages) {
   print(get_summary_table(df, variable, variable_label))
     
   # Step 4: chart
-  print(htmltools::tagList(get_chart(df, variable, tooltip_label)))
+  print(htmltools::tagList(get_chart(df, variable, variable_label, tooltip_label)))
     
   # Get number of counties with enrollment declines for each group
   n_neg   <- sum(df[[variable]] < 0, na.rm = TRUE)
@@ -474,8 +474,8 @@ num_counties %>%
 *Findings* 
 
 -   All but 2 counties experienced declines in CalFresh enrollment. 
--   Half of CA counties experienced enrollment declines over 5%. 
--   1 in 4 counties experienced enrollment declines over 7%.
+-   Over half of CA counties experienced enrollment declines over 5%. 
+-   1 in 3 counties experienced enrollment declines over 7%.
 
 ```{r}
 # Step 1: Read in relational table
@@ -492,7 +492,7 @@ tooltip_label <-"2025 enrollment: {point.calfresh_enrollment_2025_06:,.0f}<br>
 get_summary_table(df, variable, variable_label)
 
 # Step 4: Display chart
-get_chart(df, variable, tooltip_label)
+get_chart(df, variable, variable_label, tooltip_label)
 ```
 
 ### Dollars per enrollee
@@ -512,13 +512,13 @@ variable <- "calfresh_dollars_per_enrollee_diff"
 variable_label<-"Difference in dollars per enrollee between June 2025 and August 2026, adjusted for inflation" 
 tooltip_label <-"2025 dollars per enrollee: ${point.calfresh_dollars_per_enrollee_real_2025_06:,.2f}<br>
                 2026 dollars per enrollee: ${point.calfresh_dollars_per_enrollee_2026_08:,.2f}<br>
-                Difference in dollars per enrollee: {point.calfresh_dollars_per_enrollee_diff:,.2f} "
+                Difference in dollars per enrollee: ${point.calfresh_dollars_per_enrollee_diff:,.2f} "
 
 # Step 3: Calculate summary stats for measurement of interest
 get_summary_table(df, variable, variable_label)
 
 # Step 4: Display chart
-get_chart(df, variable, tooltip_label)
+get_chart(df, variable, variable_label, tooltip_label)
 ```
 
 ### Total Applications Received
@@ -544,7 +544,7 @@ tooltip_label <-"2025 applications: {point.calfresh_applications_received_2025_0
 get_summary_table(df, variable, variable_label)
 
 # Step 4: Display chart
-get_chart(df, variable, tooltip_label)
+get_chart(df, variable, variable_label, tooltip_label)
 ```
 
 ### Application Denial Rate
@@ -566,7 +566,7 @@ tooltip_label <-"2025 applications: {point.calfresh_applications_denied_2025_06:
 get_summary_table(df, variable, variable_label)
 
 # Step 4: Display chart
-get_chart(df, variable, tooltip_label)
+get_chart(df, variable, variable_label, tooltip_label)
 ```
 
 ### Application Ineligibility Denial Rate
@@ -588,7 +588,7 @@ tooltip_label <-"2025 applications: {point.calfresh_denial_reason_ineligible_202
 get_summary_table(df, variable, variable_label)
 
 # Step 4: Display chart
-get_chart(df, variable, tooltip_label)
+get_chart(df, variable, variable_label, tooltip_label)
 ```
 
 # DR Recommendations
@@ -624,7 +624,7 @@ get_chart(df, variable, tooltip_label)
 
 *Findings*
 
--   85% of counties have seen enrollment declines amongst the Spanish-speaking population, the largest amongst other language groups.
+-   86% of counties have seen enrollment declines amongst the Spanish-speaking population, the largest amongst other language groups.
 
 ## CalFresh 
 
@@ -635,8 +635,8 @@ get_chart(df, variable, tooltip_label)
 *Findings* 
 
 -   All but 2 counties experienced declines in CalFresh enrollment. 
--   Half of CA counties experienced enrollment declines over 5%. 
--   1 in 4 counties experienced enrollment declines over 7%.
+-   Over half of CA counties experienced enrollment declines over 5%. 
+-   1 in 3 counties experienced enrollment declines over 7%.
 
 ### Dollars per enrollee
 
