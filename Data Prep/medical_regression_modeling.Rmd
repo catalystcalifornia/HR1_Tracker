@@ -456,11 +456,19 @@ df_yoy <- enrollment_df %>%
     years_since_reference =
       year(month) - year(reference_month),
 
-    # Project enrollment using compounded annual growth
+    # Project enrollment using compounded annual growth from AVERAGE yoy pct change
     projected_enrollment = if_else(
       month >= baseline_date,
       reference_enrollment *
         (1 + avg_yoy_pct_change / 100)^years_since_reference,
+      NA_real_
+    ),
+    
+        # Project enrollment using compounded annual growth from the MEDIAN yoy pct change
+    projected_enrollment_median = if_else(
+      month >= baseline_date,
+      reference_enrollment *
+     (1 + median_yoy_pct_change / 100)^years_since_reference,
       NA_real_
     ),
 
@@ -481,7 +489,7 @@ df_yoy <- enrollment_df %>%
 ```
 
 
-## Visualize just  for LA county
+## Visualize just  for LA county: based on average YOY pct change
 
 ```{r}
 df_yoy %>%
@@ -547,6 +555,77 @@ df_yoy %>%
   )
 
 ```
+
+
+# Visualize just  for LA county: based on median YOY pct change
+
+
+```{r}
+df_yoy %>%
+  filter(
+    county == "Los Angeles",
+    month >= as.Date("2023-01-01")
+  ) %>%
+  ggplot(aes(x = month)) +
+
+  # Actual enrollment
+  geom_line(
+    aes(y = enrollment, color = "Actual enrollment"),
+    linewidth = 1
+  ) +
+
+  # Projected enrollment using historical average YoY change
+  geom_line(
+    aes(y = projected_enrollment_median, color = "Projected enrollment"),
+    linewidth = 1,
+    linetype = "dashed",
+    na.rm = TRUE
+  ) +
+
+  # June 2025 baseline
+  geom_vline(
+    xintercept = baseline_date,
+    linetype = "dotted",
+    color = "gray50"
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Actual enrollment" = "#2166AC",
+      "Projected enrollment" = "#D97706"
+    )
+  ) +
+
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+
+  scale_x_date(
+    date_breaks = "3 months",
+    date_labels = "%b %Y"
+  ) +
+
+  labs(
+    title = "Medi-Cal Enrollment in Los Angeles County",
+    subtitle = "Projection based on historical average year-over-year percent change",
+    x = NULL,
+    y = "Total Medi-Cal enrollment",
+    color = NULL,
+    caption = "Baseline: June 2025. Historical modeling period: January 2010 – June 2025."
+  ) +
+
+  theme_minimal() +
+
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid.minor = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+
+```
+
+
 
 ## Visualize for all of California
 
