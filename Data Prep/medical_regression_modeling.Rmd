@@ -1,0 +1,874 @@
+---
+title: "Exploring Medi-Cal Regression Modeling"
+subtitle: "Internal Use Only"
+output:
+  html_document:
+    css: "W:\\RDA Team\\R\\cc_brandguide.css"
+    toc: true
+    toc_depth: 4
+    toc_float: true
+---
+
+| Modeling Period | Advantage | Limitation |
+|:---|:---|:---|
+| Jan 2010 – June 2025 | Long historical record | Multiple structural changes |
+| Jan 2024 – June 2025 | More recent enrollment environment | May capture unwinding and expansion effects |
+| July 2024 – June 2025 | Most recent 12-month trend | Shorter modeling period |
+
+Note that Jacky asked Budget Center about the modeling period and they suggested starting from Jan 2024.  Chris also agreed with this approach as of 11/30/2026 but we can come back and change it.
+
+Exploring two methodology options:
+
+*Option 1* Calculating a rate of enrollment and applying it to future time periods. Chris likes this method.<br>
+
+*Option 2* Using a rolling year over year percent. Suggestion from Elycia. UPDATE 12/18 not using this.
+
+
+```{r, include=FALSE}
+
+knitr::opts_chunk$set(warning = FALSE,message = FALSE,echo=FALSE)
+
+# Set up workspace-----------------------
+
+# Connect to postgres
+library(dplyr)
+library(RPostgres)
+library(tidyr)
+library(tidycensus)
+library(readxl)
+library(stringr)
+library(sf)
+library(tigris)
+library(rpostgis)
+library(purrr)
+library(readr)
+library(ggplot2)
+library(lubridate)
+
+# Connect to postgres
+
+source("W:\\RDA Team\\R\\credentials_source.R")
+
+con <- connect_to_db("eqb_hr1_tracker")
+con_shared<-connect_to_db("rda_shared_data")
+drv <- dbDriver("PostgreSQL")
+
+# Read in tables from postgres:
+
+medical_race_raw<-dbGetQuery(con_shared, "SELECT * FROM health.cchs_medical_eligibles_race_age_county_2010_26")
+
+# Get total enrollment not by race:
+
+medical_enrollment<-medical_race_raw%>%
+  group_by(month_of_eligibility, county)%>%
+  summarise(total=sum(total_eligibles))%>%
+  ungroup()
+
+
+```
+
+# Method 1: Baseline-anchored linear trend projection: Please QA this
+
+I am using using a regression to estimate the historical rate of change in enrollment over time. I am taking the slope of the regression line and anchoring it to the actual June 2025 enrollment count. From there I am projecting what enrollment should be after June 2025 using the formula: baseline enrollment number +  (historical rate of enrollment change) x (months elapsed since baseline time)
+
+For this we define the baseline "Before HR 1" time as: June 2025 
+We set the start time as: Jan 1, 2024. (This was vetted by Cal Budget Center)
+
+```{r}
+
+# Set baseline date variables
+
+baseline_date <- as.Date("2025-06-01") # same baseline used in all our analysis tables
+model_start <- as.Date("2024-01-01") # start date 
+end_date <- as.Date("2026-10-01") # end date: most recent month/year of data
+
+
+# Prep df for regression-------------------------
+
+enrollment_df <- medical_enrollment %>%
+  mutate(month = ym(month_of_eligibility)) %>% # convert column to ym date format
+  select(county, month, enrollment = total) %>% # select columns of interest
+  group_by(county) %>%
+  complete(month = seq.Date(as.Date("2010-01-01"),end_date, by = "month")) %>% # creates a row for every month for every county, including October 2025, with NA for missing enrollment values. This way the month/years that have NA values are not completely missing
+  arrange(month) %>%
+  ungroup() %>%
+  mutate(
+    time = (year(month) - 2010) * 12 + month(month) - 1) # number of months that have elapsed since January 2010, which is earliest month/year in our data. We want the calendar dates to be a continuous numeric variable that can be used in a regression model to estimate how Medi-Cal enrollment changes over time.
+
+# PROJECTION METHOD 1: Historical rate of change----------------------------------
+
+df <- enrollment_df %>%
+  group_by(county) %>% # model for each county separately
+  group_modify(~ {
+
+    # Select the window of historical enrollment data to base trends off of, or the 'before HR 1' window of time
+    pre_data <- .x %>%
+      filter(
+        month >= model_start,
+        month <= baseline_date,
+        !is.na(enrollment) # exclude NA enrollment data
+      )
+
+    # Get actual enrollment at baseline:  number of Medi-Cal enrollees in June 2025 for each county
+    
+    baseline <- .x %>%
+      filter(month == baseline_date) %>%
+      pull(enrollment)
+
+    # Skip counties with insufficient data
+    if (nrow(pre_data) < 12 || # Does the county have fewer than 12 months of valid enrollment values
+        length(baseline) != 1 || # Is there not exactly one enrollment observation for June 2025 (baseline)?
+        anyNA(baseline)) { # 	Is the June 2025 (baseline) enrollment count missing?
+
+      return(.x %>%
+        mutate(
+          projected_enrollment = NA_real_,
+          enrollment_gap = NA_real_,
+          enrollment_gap_pct = NA_real_
+        ))
+    }
+
+    # Now create simple linear regression to identify the straight line that best describes the relationship between time and Medi-Cal enrollment during the historical period.
+    
+    pre_model <- lm(
+      enrollment ~ time,
+      data = pre_data
+    )
+
+    # Extract monthly enrollment trend or the slope of the linear regression line: This will tell us how many enrollees the county historically gained or lost per month, on average, according to the fitted linear trend.
+  
+      monthly_trend <- unname(coef(pre_model)["time"])
+
+    # Get baseline time: How many months passed between the pre-data (Jan 2024) and the baseline time (June 2025) 
+    baseline_time <- .x %>%
+      filter(month == baseline_date) %>%
+      pull(time)
+
+    # Project enrollment starting at June 2025:
+    # the formula is essentially: baseline enrollment +  monthly trend (the slope of the linear regression) * months since baseline) to essentially say, using the rate generated from our linear model, and we apply that rate to subsequent time after our baseline, what would projected enrollment be? 
+    
+    .x %>%
+      mutate(
+        projected_enrollment = if_else(
+          month >= baseline_date,
+          baseline + monthly_trend * (time - baseline_time),
+          NA_real_
+        ),
+
+  # Then calculate gaps between projected enrollment and the real enrollment data
+        enrollment_gap =
+          enrollment - projected_enrollment,
+# enrollment gap percentage is better because takes into account diff population sizes for the counties
+        enrollment_gap_pct =
+          100 * enrollment_gap / projected_enrollment
+      )
+
+  }) %>%
+  ungroup()
+
+
+
+
+
+```
+
+## Projection visualization for Los Angeles County: Don't have to QA this
+
+```{r}
+
+# METHOD 1: Visualize for LA county only: 
+
+df %>%
+  filter(
+    county == "Los Angeles",
+    month >= as.Date("2024-01-01")
+  ) %>%
+  ggplot(aes(x = month)) +
+
+  geom_line(
+    aes(y = enrollment, color = "Actual enrollment"),
+    linewidth = 1
+  ) +
+
+  geom_line(
+    aes(
+      y = projected_enrollment,
+      color = "Projected enrollment"
+    ),
+    linewidth = 1,
+    linetype = "dashed",
+    na.rm = TRUE
+  ) +
+
+  geom_vline(
+    xintercept = baseline_date,
+    linetype = "dotted",
+    color = "gray40"
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Actual enrollment" = "#2166AC",
+      "Projected enrollment" = "#D97706"
+    )
+  ) +
+
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+
+  scale_x_date(
+    date_breaks = "3 months",
+    date_labels = "%b %Y"
+  ) +
+
+  labs(
+    title = "Medi-Cal Enrollment in Los Angeles County",
+    subtitle = "Actual enrollment compared to projected enrollment based on historical trends",
+    x = NULL,
+    y = "Total Medi-Cal enrollment",
+    color = NULL,
+    caption = "Baseline: June 2025. October 2025 data are unavailable."
+  ) +
+
+  theme_minimal() +
+
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid.minor = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+
+```
+
+## Projection visualization for California
+
+```{r}
+# Aggregate county enrollments so we have statewide enrollment
+
+statewide_df <- df %>%
+  filter(county=="STATEWIDE")%>%
+  mutate(
+    enrollment_gap =
+      enrollment - projected_enrollment,
+
+    enrollment_gap_pct =
+      100 * enrollment_gap / projected_enrollment
+  )
+
+# Visualize
+
+statewide_df %>%
+  filter(month >= as.Date("2024-01-01")) %>%
+  ggplot(aes(x = month)) +
+
+  geom_line(
+    aes(y = enrollment, color = "Actual enrollment"),
+    linewidth = 1
+  ) +
+
+  geom_line(
+    aes(
+      y = projected_enrollment,
+      color = "Projected enrollment"
+    ),
+    linewidth = 1,
+    linetype = "dashed",
+    na.rm = TRUE
+  ) +
+
+  geom_vline(
+    xintercept = baseline_date,
+    linetype = "dotted"
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Actual enrollment" = "#2166AC",
+      "Projected enrollment" = "#D97706"
+    )
+  ) +
+
+  scale_y_continuous(
+    labels = scales::label_number(
+      scale = 1e-6,
+      suffix = "M"
+    )
+  ) +
+
+  scale_x_date(
+    date_breaks = "3 months",
+    date_labels = "%b %Y"
+  ) +
+
+  labs(
+    title = "California Medi-Cal Enrollment",
+    subtitle = "Actual versus projected enrollment since June 2025",
+    x = NULL,
+    y = "Total enrollment",
+    color = NULL
+  ) +
+
+  theme_minimal() +
+
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid.minor = element_blank()
+  )
+
+```
+
+# Method 2: Historical average year-over-year (YoY) percent change projection: DO NOT QA
+
+This method takes the percent change between the same month across one year for* every calendar month, i.e) Jan 2010-Jan 2011, Feb 2010-2011...June 2023-June 2024. From there you calculate the *average* and* *median* of the percent change between each year/calendar month. You use that average or median to calculate what the projeted enrollment is in the subsequent months after your baseline time (which is still set to June 2025).
+
+For instance, say that average year over year (yoy) percent change across all the June months is -5%. We then use -5% and apply that to the June 2025 actual enrollment members to calculate what the projected June 2026 enrollment is.
+
+The projected enrollment is calculated using the following formula:
+
+$$
+P_t = E_b \left(1 + \frac{\bar{g}}{100}\right)^n
+$$
+
+Where:
+
+| Variable | Meaning |
+|:---|:---|
+| $P_t$ | Projected enrollment |
+| $E_b$ | Last pre-baseline enrollment for that calendar month |
+| $\bar{g}$ | Historical average year-over-year percent change for that calendar month |
+| $n$ | Number of years elapsed since the reference observation |
+
+For this method, there is more benefit to having a longer time parameter to calculate the average YoY percent change in enrollment. Therefore I want my model to start earlier.
+
+For this we define the baseline "Before HR 1" time as: June 2025 
+We set the start time as: Jan 1, 2010 (This is the furthest back the data allows)
+
+```{r}
+
+# Set time parameters.  YoY I think this benefits from having more years of data so I set it to Jan 1 2010
+
+model_start <- as.Date("2010-01-01")
+baseline_date <- as.Date("2025-06-01")
+end_date <- as.Date("2026-10-01")
+
+# Calculate historical year over year percent changes
+
+historical_yoy <- enrollment_df %>%
+  filter(
+    month >= model_start,
+    month <= baseline_date
+  ) %>%
+  group_by(county) %>%
+  arrange(month, .by_group = TRUE) %>%
+  mutate(
+    calendar_month = month(month),
+    calendar_year = year(month),
+
+    # Enrollment in the same month of the previous year
+    enrollment_previous_year = lag(enrollment, 12), # This pulls the enrollment count from 12 months earlier.
+
+    # Calculate year-over-year percent change
+    yoy_pct_change = if_else(
+      enrollment_previous_year > 0,
+      100 * (enrollment / enrollment_previous_year - 1),
+      NA_real_
+    )
+  ) %>%
+  ungroup()
+
+# Look at just June historical percent changes for LA county to see what it looks like
+historical_yoy %>%
+  filter(
+    county == "Los Angeles",
+    calendar_month == 6
+  ) %>%
+  View() # I can see manually calculating that (4129846-4120400)/4120400*100 =  0.2292496
+
+# Now calculate average historical YoY percent change for each calendar month
+
+average_yoy <- historical_yoy %>%
+  group_by(county, calendar_month) %>%
+  summarise(
+    avg_yoy_pct_change = mean(yoy_pct_change, na.rm = TRUE), # calculate the average year over year percent change 
+    median_yoy_pct_change = median(yoy_pct_change, na.rm = TRUE),
+    sd_yoy_pct_change = sd(yoy_pct_change, na.rm = TRUE),
+    n_observations = sum(!is.na(yoy_pct_change)),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    avg_yoy_pct_change = if_else(
+      is.nan(avg_yoy_pct_change),
+      NA_real_,
+      avg_yoy_pct_change
+    ),
+    month_name = month.name[calendar_month]
+  )
+
+# Identify the last pre-baseline enrollment for each calendar month
+
+monthly_baseline <- enrollment_df %>%
+  filter(month <= baseline_date) %>%
+  mutate(calendar_month = month(month)) %>%
+  group_by(county, calendar_month) %>%
+  slice_max(
+    order_by = month,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup() %>%
+  select(
+    county,
+    calendar_month,
+    reference_month = month,
+    reference_enrollment = enrollment
+  )
+
+# Generate projected enrollment
+
+
+df_yoy <- enrollment_df %>%
+  mutate(
+    calendar_month = month(month)
+  ) %>%
+
+  # Join historical average YoY percent changes
+  left_join(
+    average_yoy,
+    by = c("county", "calendar_month")
+  ) %>%
+
+  # Join reference enrollment for each calendar month
+  left_join(
+    monthly_baseline,
+    by = c("county", "calendar_month")
+  ) %>%
+
+  mutate(
+    # Number of years elapsed since the reference month
+    years_since_reference =
+      year(month) - year(reference_month),
+
+    # Project enrollment using compounded annual growth from AVERAGE yoy pct change
+    projected_enrollment = if_else(
+      month >= baseline_date,
+      reference_enrollment *
+        (1 + avg_yoy_pct_change / 100)^years_since_reference,
+      NA_real_
+    ),
+    
+        # Project enrollment using compounded annual growth from the MEDIAN yoy pct change
+    projected_enrollment_median = if_else(
+      month >= baseline_date,
+      reference_enrollment *
+     (1 + median_yoy_pct_change / 100)^years_since_reference,
+      NA_real_
+    ),
+
+    # Calculate enrollment gap
+    enrollment_gap =
+      enrollment - projected_enrollment,
+
+    # Calculate percent enrollment gap
+    enrollment_gap_pct = if_else(
+      projected_enrollment > 0,
+      100 * enrollment_gap / projected_enrollment,
+      NA_real_
+    )
+  )
+
+
+
+```
+
+
+## Projection visualization based on average YOY pct change for LA County
+
+```{r}
+df_yoy %>%
+  filter(
+    county == "Los Angeles",
+    month >= as.Date("2023-01-01")
+  ) %>%
+  ggplot(aes(x = month)) +
+
+  # Actual enrollment
+  geom_line(
+    aes(y = enrollment, color = "Actual enrollment"),
+    linewidth = 1
+  ) +
+
+  # Projected enrollment using historical average YoY change
+  geom_line(
+    aes(y = projected_enrollment, color = "Projected enrollment"),
+    linewidth = 1,
+    linetype = "dashed",
+    na.rm = TRUE
+  ) +
+
+  # June 2025 baseline
+  geom_vline(
+    xintercept = baseline_date,
+    linetype = "dotted",
+    color = "gray50"
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Actual enrollment" = "#2166AC",
+      "Projected enrollment" = "#D97706"
+    )
+  ) +
+
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+
+  scale_x_date(
+    date_breaks = "3 months",
+    date_labels = "%b %Y"
+  ) +
+
+  labs(
+    title = "Medi-Cal Enrollment in Los Angeles County",
+    subtitle = "Projection based on historical average year-over-year percent change",
+    x = NULL,
+    y = "Total Medi-Cal enrollment",
+    color = NULL,
+    caption = "Baseline: June 2025. Historical modeling period: January 2010 – June 2025."
+  ) +
+
+  theme_minimal() +
+
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid.minor = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+
+```
+
+
+## Projection visualization based on median YOY pct change for LA County
+
+
+```{r}
+df_yoy %>%
+  filter(
+    county == "Los Angeles",
+    month >= as.Date("2023-01-01")
+  ) %>%
+  ggplot(aes(x = month)) +
+
+  # Actual enrollment
+  geom_line(
+    aes(y = enrollment, color = "Actual enrollment"),
+    linewidth = 1
+  ) +
+
+  # Projected enrollment using historical average YoY change
+  geom_line(
+    aes(y = projected_enrollment_median, color = "Projected enrollment"),
+    linewidth = 1,
+    linetype = "dashed",
+    na.rm = TRUE
+  ) +
+
+  # June 2025 baseline
+  geom_vline(
+    xintercept = baseline_date,
+    linetype = "dotted",
+    color = "gray50"
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Actual enrollment" = "#2166AC",
+      "Projected enrollment" = "#D97706"
+    )
+  ) +
+
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+
+  scale_x_date(
+    date_breaks = "3 months",
+    date_labels = "%b %Y"
+  ) +
+
+  labs(
+    title = "Medi-Cal Enrollment in Los Angeles County",
+    subtitle = "Projection based on historical average year-over-year percent change",
+    x = NULL,
+    y = "Total Medi-Cal enrollment",
+    color = NULL,
+    caption = "Baseline: June 2025. Historical modeling period: January 2010 – June 2025."
+  ) +
+
+  theme_minimal() +
+
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid.minor = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+
+```
+
+
+
+## Projection visualization based on average YOY pct change for California
+
+```{r}
+df_yoy %>%
+  filter(
+    county == "STATEWIDE",
+    month >= as.Date("2023-01-01")
+  ) %>%
+  ggplot(aes(x = month)) +
+
+  # Actual enrollment
+  geom_line(
+    aes(y = enrollment, color = "Actual enrollment"),
+    linewidth = 1
+  ) +
+
+  # Projected enrollment using historical average YoY change
+  geom_line(
+    aes(y = projected_enrollment, color = "Projected enrollment"),
+    linewidth = 1,
+    linetype = "dashed",
+    na.rm = TRUE
+  ) +
+
+  # June 2025 baseline
+  geom_vline(
+    xintercept = baseline_date,
+    linetype = "dotted",
+    color = "gray50"
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Actual enrollment" = "#2166AC",
+      "Projected enrollment" = "#D97706"
+    )
+  ) +
+
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+
+  scale_x_date(
+    date_breaks = "3 months",
+    date_labels = "%b %Y"
+  ) +
+
+  labs(
+    title = "Medi-Cal Enrollment in California",
+    subtitle = "Projection based on historical median year-over-year percent change",
+    x = NULL,
+    y = "Total Medi-Cal enrollment",
+    color = NULL,
+    caption = "Baseline: June 2025. Historical modeling period: January 2010 – June 2025."
+  ) +
+
+  theme_minimal() +
+
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid.minor = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+
+```
+
+## Projection visualization based on median YOY pct change for California
+
+```{r}
+df_yoy %>%
+  filter(
+    county == "STATEWIDE",
+    month >= as.Date("2023-01-01")
+  ) %>%
+  ggplot(aes(x = month)) +
+
+  # Actual enrollment
+  geom_line(
+    aes(y = enrollment, color = "Actual enrollment"),
+    linewidth = 1
+  ) +
+
+  # Projected enrollment using historical average YoY change
+  geom_line(
+    aes(y = projected_enrollment_median, color = "Projected enrollment"),
+    linewidth = 1,
+    linetype = "dashed",
+    na.rm = TRUE
+  ) +
+
+  # June 2025 baseline
+  geom_vline(
+    xintercept = baseline_date,
+    linetype = "dotted",
+    color = "gray50"
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Actual enrollment" = "#2166AC",
+      "Projected enrollment" = "#D97706"
+    )
+  ) +
+
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+
+  scale_x_date(
+    date_breaks = "3 months",
+    date_labels = "%b %Y"
+  ) +
+
+  labs(
+    title = "Medi-Cal Enrollment in California",
+    subtitle = "Projection based on historical median year-over-year percent change",
+    x = NULL,
+    y = "Total Medi-Cal enrollment",
+    color = NULL,
+    caption = "Baseline: June 2025. Historical modeling period: January 2010 – June 2025."
+  ) +
+
+  theme_minimal() +
+
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid.minor = element_blank(),
+    plot.title = element_text(face = "bold")
+  )
+
+```
+
+
+# Compare method 1 and method 2 in one visual: California
+
+```{r}
+
+# combine both
+projection_comparison <- df %>%
+  select(
+    county,
+    month,
+    enrollment,
+    projected_enrollment_lm = projected_enrollment,
+    enrollment_gap_pct_lm = enrollment_gap_pct
+  ) %>%
+  left_join(
+    df_yoy %>%
+      select(
+        county,
+        month,
+        projected_enrollment_yoy = projected_enrollment,
+        projected_enrollment_yoy_median = projected_enrollment_median,
+        enrollment_gap_pct_yoy = enrollment_gap_pct
+      ),
+    by = c("county", "month")
+  ) %>%
+  mutate(
+    enrollment_gap_pct_yoy_median = if_else(
+      projected_enrollment_yoy_median > 0,
+      100 * (enrollment - projected_enrollment_yoy_median) /
+        projected_enrollment_yoy_median,
+      NA_real_
+    )
+  )
+
+# graph 
+projection_comparison %>%
+  filter(
+    county == "STATEWIDE",
+    month >= as.Date("2023-01-01")
+  ) %>%
+  ggplot(aes(x = month)) +
+
+  # Actual enrollment
+  geom_line(
+    aes(y = enrollment, color = "Actual enrollment"),
+    linewidth = 1
+  ) +
+
+  # Linear regression projection
+  geom_line(
+    aes(
+      y = projected_enrollment_lm,
+      color = "Linear regression"
+    ),
+    linewidth = 1,
+    linetype = "dashed",
+    na.rm = TRUE
+  ) +
+
+  # Historical mean YoY projection
+  geom_line(
+    aes(
+      y = projected_enrollment_yoy,
+      color = "Historical mean YoY change"
+    ),
+    linewidth = 1,
+    linetype = "dashed",
+    na.rm = TRUE
+  ) +
+
+  # Historical median YoY projection
+  geom_line(
+    aes(
+      y = projected_enrollment_yoy_median,
+      color = "Historical median YoY change"
+    ),
+    linewidth = 1,
+    linetype = "dashed",
+    na.rm = TRUE
+  ) +
+
+  geom_vline(
+    xintercept = baseline_date,
+    linetype = "dotted"
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Actual enrollment" = "#2166AC",
+      "Linear regression" = "#D97706",
+      "Historical mean YoY change" = "#0D9488",
+      "Historical median YoY change" = "#9333EA"
+    )
+  ) +
+
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+
+  labs(
+    title = "Comparison of Medi-Cal Enrollment Projections",
+    subtitle = "California",
+    x = NULL,
+    y = "Total enrollment",
+    color = NULL
+  ) +
+
+  theme_minimal() +
+  theme(
+    legend.position = "bottom"
+  ) +
+  guides(
+    color = guide_legend(nrow = 2, byrow = TRUE)
+  )
+
+```
