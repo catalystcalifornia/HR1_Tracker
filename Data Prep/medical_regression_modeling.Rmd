@@ -21,7 +21,7 @@ Exploring two methodology options:
 
 *Option 1* Calculating a rate of enrollment and applying it to future time periods. Chris likes this method.<br>
 
-*Option 2* Using a rolling year over year percent. Suggestion from Elycia.
+*Option 2* Using a rolling year over year percent. Suggestion from Elycia. UPDATE 12/18 not using this.
 
 
 ```{r, include=FALSE}
@@ -67,7 +67,7 @@ medical_enrollment<-medical_race_raw%>%
 
 ```
 
-# Method 1: Baseline-anchored linear trend projection
+# Method 1: Baseline-anchored linear trend projection: Please QA this
 
 I am using using a regression to estimate the historical rate of change in enrollment over time. I am taking the slope of the regression line and anchoring it to the actual June 2025 enrollment count. From there I am projecting what enrollment should be after June 2025 using the formula: baseline enrollment number +  (historical rate of enrollment change) x (months elapsed since baseline time)
 
@@ -167,9 +167,12 @@ df <- enrollment_df %>%
   ungroup()
 
 
+
+
+
 ```
 
-## Projection visualization for Los Angeles County
+## Projection visualization for Los Angeles County: Don't have to QA this
 
 ```{r}
 
@@ -317,7 +320,7 @@ statewide_df %>%
 
 ```
 
-# Method 2: Historical average year-over-year (YoY) percent change projection
+# Method 2: Historical average year-over-year (YoY) percent change projection: DO NOT QA
 
 This method takes the percent change between the same month across one year for* every calendar month, i.e) Jan 2010-Jan 2011, Feb 2010-2011...June 2023-June 2024. From there you calculate the *average* and* *median* of the percent change between each year/calendar month. You use that average or median to calculate what the projeted enrollment is in the subsequent months after your baseline time (which is still set to June 2025).
 
