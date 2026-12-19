@@ -308,10 +308,36 @@ get_chart(df, variable, variable_label, tooltip_label)
 *Findings* 
 
 -   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any racial group.
-```{r, results='asis'}
+
+```{r}
 # Read once (swap in your actual table name)
-df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_race_county_jan27") %>%
-  filter(county_name != "STATEWIDE")
+df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_race_county_jan27")
+
+state <- df_all %>% 
+  filter(county_name == "STATEWIDE") %>%
+  select(ends_with("diff")) %>%
+  mutate(across(everything(), ~ round(.x, 1))) %>%
+  pivot_longer(cols = everything(), names_to = "Race", values_to = "Percentage point difference") %>%
+  mutate(Race = recode_values(Race,
+    "latinx_rate_diff"   ~ "Latinx",
+    "nh_aian_rate_diff"  ~ "Non-Hispanic AIAN",
+    "nh_black_rate_diff" ~ "Non-Hispanic Black",
+    "nh_white_rate_diff" ~ "Non-Hispanic White",
+    "nh_asian_rate_diff" ~ "Non-Hispanic Asian"
+  )) %>%
+  arrange(`Percentage point difference`)
+
+state %>%
+  gt() %>%
+  tab_header(title = "Statewide percentage point difference in Medi-Cal enrollment rate by race") %>%
+  cols_align(align = "center", columns = everything()) %>%
+  tab_options(table.font.size = px(12))
+
+
+```
+
+
+```{r, results='asis'}
 
 # Derive race/ethnicity groups from the *_rate_diff columns
 groups <- sub("_rate_diff$", "", grep("_rate_diff$", names(df_all), value = TRUE))
@@ -321,7 +347,6 @@ group_labels <- c(
   nh_asian   = "Non-Hispanic Asian",
   nh_black   = "Non-Hispanic Black",
   latinx     = "Latinx",
-  unreported = "Unreported",
   nh_white   = "Non-Hispanic White"
 )
 
