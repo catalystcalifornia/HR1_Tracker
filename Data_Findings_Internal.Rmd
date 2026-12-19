@@ -366,6 +366,8 @@ for (grp in groups) {
   variable <- paste0(grp, "_rate_diff")
   variable_label <- paste0("Percentage point difference in Medi-Cal enrollment rate for ", grp_name)
   tooltip_label <- paste0(
+    "Count 2025: {point.", grp, "_count_2025_06:,.0f}<br>",
+    "Count 2026: {point.", grp, "_count_2026_10:,.0f}<br>",
     "Rate 2025: {point.", grp, "_rate_2025_06:.0f}%<br>",
     "Rate 2026: {point.", grp, "_rate_2026_10:.0f}%<br>",
     "Percentage pt. difference: {point.", variable, ":,.1f}"
