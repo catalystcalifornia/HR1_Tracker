@@ -175,6 +175,7 @@ Percentage point difference is calculated as $\text{Rate}_{2026} - \text{Rate}_{
 *Findings* 
 
 -   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any  racial group.
+-   Across the state, Medi-Cal enrollment for the Latinx population has decreased by 0.9 percentage points, while all other racial groups have either maintained or increased enrollment rates.
 
 ### Enrollment By Language Spoken  
 *DR Recommendation: **Recommended for publication, maybe put on the dashboard. For each language category, the average percentage point difference is not large, but the Spanish finding is notable. ** *
@@ -308,6 +309,7 @@ get_chart(df, variable, variable_label, tooltip_label)
 *Findings* 
 
 -   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any racial group.
+-   Across the state, Medi-Cal enrollment for the Latinx population has decreased by 0.9 percentage points, while all other racial groups have either maintained or increased enrollment rates.
 
 ```{r}
 # Read once (swap in your actual table name)
