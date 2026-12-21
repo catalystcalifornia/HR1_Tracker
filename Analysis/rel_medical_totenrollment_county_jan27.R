@@ -61,8 +61,8 @@ medical_tot<-medical_lang_raw%>%
     values_from = total,
     names_glue = "total_{month_of_eligibility}",
     values_fill = 0)%>%
-  rename_with(~ gsub("-", "_", .x))%>%   # clean up column names
-  filter(county!="STATEWIDE") # remove 'STATEWIDE' 
+  rename_with(~ gsub("-", "_", .x))  # clean up column names
+
 
 # Data exploration: Does not need full QA------------------------
 
@@ -107,7 +107,8 @@ total_enrollment_oct26<-medical_race_raw%>%
   ungroup()%>%
   pivot_wider(names_from=month_of_eligibility, values_from=total)%>%
   rename_with(~ gsub("-", "_", .x)) %>%  # clean up column names
-  rename_with(~ paste0("medical_enrollment_", .x), .cols = 2:3) %>%group_by(county)%>%
+  rename_with(~ paste0("medical_enrollment_", .x), .cols = 2:3) %>%
+  group_by(county)%>%
   mutate(medical_enrollment_pct_change=(medical_enrollment_2026_10-medical_enrollment_2025_06)/medical_enrollment_2025_06*100)%>%
   left_join(ca_counties%>%select(GEOID, NAME), by=c("county"="NAME"))%>%
   mutate(geolevel="county")%>%
@@ -115,11 +116,11 @@ total_enrollment_oct26<-medical_race_raw%>%
          "county_geoid"="GEOID")%>%
   select(county_geoid, county_name, geolevel, everything()) %>%
 select(-geometry)%>% # Remove geom column
- filter(county_name!="STATEWIDE")%>% # remove row for statewide 
-ungroup()
+ungroup()%>%
+  mutate(county_name=ifelse(county_name %in% "STATEWIDE", "Statewide", county_name))
 
 # check total number of unique counties remaining in my table
-length(unique(total_enrollment_oct26$county_name)) # 58 -- good
+length(unique(total_enrollment_oct26$county_name)) # 59 including STATEWIDE
 
 # check resulting table is a df -- good
 class(total_enrollment_oct26)
