@@ -117,7 +117,11 @@ total_enrollment_oct26<-medical_race_raw%>%
   select(county_geoid, county_name, geolevel, everything()) %>%
 select(-geometry)%>% # Remove geom column
 ungroup()%>%
-  mutate(county_name=ifelse(county_name %in% "STATEWIDE", "Statewide", county_name))
+  mutate(county_name=ifelse(county_name %in% "STATEWIDE", "Statewide", county_name),
+  geolevel=ifelse(county_name %in% "Statewide", "state", geolevel),
+         county_geoid=ifelse(county_name %in% "Statewide", "06", county_geoid)
+  )
+
 
 # check total number of unique counties remaining in my table
 length(unique(total_enrollment_oct26$county_name)) # 59 including STATEWIDE

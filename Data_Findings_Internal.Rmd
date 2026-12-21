@@ -159,6 +159,7 @@ Percentage point difference is calculated as $\text{Rate}_{2026} - \text{Rate}_{
 
 -   Every county experienced a decline in Medi-Cal enrollment. 
 -   Half of CA counties experienced enrollment declines over 9%. 
+-   Across the state, Medi-Cal enrollment dropped by -11.4% between June 2025 and October 2026.
 
 ### Enrollment: Total Expansion Population
 *DR Recommendation: **Recommended for dashboard and publication** *
@@ -250,15 +251,16 @@ get_chart(df, variable, variable_label, tooltip_label)
 ```
 
 
-### Enrollment: Total Expansion Population
+### Enrollment: Total State-Expansion Population
 The expansion population consists of Californians who are noncitizens.  
 
 *DR Recommendation: **Recommended for dashboard and publication** *
 
 *Findings* 
 
--   Half of CA counties experienced enrollment declines over 20% for the expansion population.
--   On average, enrollment declines across counties are much higher for the expansion population (-21.6%), compared to the total population (-9.5%). 
+-   Half of CA counties experienced enrollment declines over 20% for the state-expansion population.
+-   On average, enrollment declines across counties are much higher for the state-expansion population (-21.6%), compared to the total population (-9.5%). 
+-   Enrollment of adult state-expansion enrollees (age 19-50+) decreased by 22.5% for the entire state of California between June 2025 and July 2026. 
 
 ```{r}
 # Step 1: Read in relational table
