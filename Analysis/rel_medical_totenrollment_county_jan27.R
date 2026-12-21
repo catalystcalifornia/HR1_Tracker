@@ -1147,6 +1147,37 @@ race_enrollment_state <- race_enrollment_county %>%
   mutate(total = sum(count, na.rm=TRUE),
          county="STATEWIDE") 
 
+# JZ QA:
+
+sum( medical_race_raw$total_eligibles[ medical_race_raw$month_of_eligibility == "2026-10" & medical_race_raw$ethnicity == "BLACK"
+  ], na.rm = TRUE) # 914227 -- matches what is in race_enrollment_state
+
+# I think for the total column though we should use the total eligibles at the state level that is already in the raw data:
+medical_race_raw%>%
+  filter(month_of_eligibility %in% c(before, after))%>%
+  filter(ethnicity=="STATEWIDE")%>%
+  View()
+
+# totals should be:
+## for June 2025: 14781181
+## for October 2026: 13089574
+
+
+race_enrollment_state_qa <- race_enrollment_county %>%
+  group_by(month_of_eligibility, ethnicity) %>%
+  summarise(count = sum(count, na.rm=TRUE), .groups = "drop")%>%
+  left_join(medical_race_raw %>%
+              filter(month_of_eligibility %in% c(before, after) & ethnicity=="STATEWIDE")%>%
+              select(month_of_eligibility, total_eligibles)%>%
+              rename("total"="total_eligibles"))%>%
+  mutate(county="STATEWIDE")%>%
+  select(month_of_eligibility, county, everything())
+
+# for finishing out QA reassign my QA version as main state df
+race_enrollment_state<-race_enrollment_state_qa
+
+# Resuming QA of Alicia's code:
+
 race_enrollment_combined <- rbind(race_enrollment_state, race_enrollment_county)
   
 race_enrollment <- race_enrollment_combined %>%  
@@ -1193,6 +1224,24 @@ check<-race_enrollment%>%
   select(latinx_qa, latinx_rate_diff)
 rm(check)
 
+# Check statewide calcs
+check<-race_enrollment%>%
+  filter(county=="STATEWIDE")%>%
+  mutate(latinx_qa= latinx_rate_2026_10-latinx_rate_2025_06)%>%
+  select(latinx_qa, latinx_rate_diff)
+
+
+# manually check state rate calcs:
+
+# 2090904/13089574*100 ==  15.97381 for nh_white rate state level for 2026-10
+
+# race_enrollment%>%
+#   filter(county=="STATEWIDE")%>%
+#   select(nh_white_rate_2026_10)%>%
+#     View() # 15.97381 matches
+
+
+rm(check)
 
 # left join county_geoid values and clean up columns to match naming conventions
 race_enrollment_oct26<-race_enrollment%>%
@@ -1234,7 +1283,7 @@ names(charvect) <- names(df)
 
 # set table info
 
-table_name <- "rel_medical_enrollment_race_county_jan27"
+table_name <- "rel_medical_enrollment_race_county_jan27_qa"
 schema <- "dashboard"
 indicator <- "Enrollment rates in the Medi-Cal program by race in June 2025,
 October 2026, and the percentage point difference in enrollment rates between October 2026 and June 2025.
