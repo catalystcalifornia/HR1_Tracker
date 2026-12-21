@@ -1283,7 +1283,7 @@ names(charvect) <- names(df)
 
 # set table info
 
-table_name <- "rel_medical_enrollment_race_county_jan27"
+table_name <- "rel_medical_enrollment_race_county_jan27_qa"
 schema <- "dashboard"
 indicator <- "Enrollment rates in the Medi-Cal program by race in June 2025,
 October 2026, and the percentage point difference in enrollment rates between October 2026 and June 2025.
