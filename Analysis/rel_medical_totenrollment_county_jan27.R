@@ -851,6 +851,7 @@ after_exp<- "2026-07" # JULY because that is the most recent data for this datas
 length(unique(medical_exp_0_19_raw$county)) # 59 (should be 58 counties)
 length(unique(medical_exp_19_50plus_raw$county))  # 60 (should be 58 counties)
 
+
 # explore what the extra county is that is in the medi-cal expansion tables but not in the california counties table
 
 outlier<-medical_exp_0_19_raw %>%
@@ -1032,10 +1033,10 @@ expansion_adult_july26<-expansion_adult_july26%>%
 
 
 # check number of unique counties 
-length(unique(expansion_adult_july26$county_name)) # 58 good
+length(unique(expansion_adult_july26$county_name)) # 59 good because I want to keep statewide
 
 # check NAs
-sum(is.na(expansion_adult_july26$expansion_enrollment_pct_change)) # 2 --looking at it I see its because Sierra and Alpine counties had 0 enrollment for both June 2025 and July 2026 -thats OK
+sum(is.na(expansion_adult_july26$expansion_adult_pct_change)) # 2 --looking at it I see its because Sierra and Alpine counties had 0 enrollment for both June 2025 and July 2026 -thats OK
 
 # Join tables together to calculate for TOTAL expansion population not disaggregated by age groups
 
@@ -1123,6 +1124,116 @@ column_comments <- column_comments <- c(
 )
 
 add_table_comments(con, schema, table_name, indicator, source, qa_filepath, column_names, column_comments)
+
+
+
+
+# Analysis: Medi-Cal Expansion age 19-50+ ONLY--------------------------
+
+# NOTE: Only the expansion age 19-50+ table has statewide observations.
+# The youth table for age 0-19 DOES NOT have state level data.
+
+# I am going to repush ONLY the Medi-Cal expansion for age 19-50+ data and have it include statewide data
+
+
+expansion_adult_july26<- medical_exp_19_50plus_raw %>%
+  mutate(reporting_period=ifelse(reporting_period %in% "July 2026", after_exp,
+                                 ifelse(reporting_period %in% "June 2025", before, reporting_period)))%>% # fix the diff formatted reporting_period values
+  filter(reporting_period %in% c(after_exp, before)) %>% 
+  rename("month_of_eligibility"="reporting_period")%>% # make this match other medi-cal dataset
+  group_by(month_of_eligibility, county) %>%
+  summarise(
+    total = sum(number_of_eligible_individuals, na.rm = TRUE), # aggregate all the 19+ age groups into one adult group
+    .groups = "drop"
+  ) %>%
+  complete(
+    county = unique(medical_exp_0_19_raw$county),
+    month_of_eligibility = c(before, after_exp)
+  )
+
+
+# continue with calcs and pivoting table wider
+
+expansion_adult_july26<-expansion_adult_july26%>%
+  pivot_wider(names_from=month_of_eligibility, values_from=total)%>%
+  rename_with(~ gsub("-", "_", .x)) %>%  # clean up column names
+  rename_with(~ paste0("expansion_adult_", .x), .cols = 2:3) %>%
+  group_by(county)%>%
+  mutate(expansion_adult_pct_change=(expansion_adult_2026_07-expansion_adult_2025_06)/expansion_adult_2025_06*100)%>%
+  left_join(ca_counties%>%select(GEOID, NAME, geometry), by=c("county"="NAME"))%>%
+  mutate(geolevel="county")%>%
+  rename("county_name"="county",
+         "county_geoid"="GEOID")%>%
+  select(county_geoid, county_name, geolevel, everything()) %>%
+  mutate(across(where(is.numeric),
+                ~ replace(.x, is.infinite(.x) | is.nan(.x), NA_real_)))%>% # replace all Inf and NaN with NULL
+  select(-geometry)%>% # I want to remove the spatial column
+  ungroup()%>%
+  
+  # add county name and id but for the state
+  
+  mutate(geolevel=ifelse(county_name %in% "Statewide", "state", geolevel),
+         county_geoid=ifelse(county_name %in% "Statewide", "06", county_geoid)
+         )
+
+# manually check the values I see in expansion_adult_july26 match what to expect from raw data
+medical_exp_19_50plus_raw%>%
+  filter(county=='Statewide' & reporting_period %in% c(before, after_exp))%>%
+  View()
+
+# For June 2025 we have: 152296+ 448827=601123 which is what I have in my df
+
+###### Push Medi-cal expansion enrollment table to postgres ######
+
+df<-expansion_adult_july26 # assign as 'df'
+
+# make sure no trailing spaces anywhere
+
+names(df) <- gsub(" ", "", names(df))
+
+df <- df %>%
+  mutate(across(where(is.character), ~ replace(.x, .x == " ", "")))
+
+# set column types
+
+charvect <- rep("numeric", ncol(df))
+charvect <- replace(charvect, c(1, 2, 3), c("varchar"))
+names(charvect) <- names(df)
+
+# set table info
+
+table_name <- "rel_medical_enrollment_expansion_adult_county_jan27"
+schema <- "dashboard"
+indicator <- "Total enrollment in the Medi-Cal expansion program in June 2025, July 2026, and the percent change in enrollment between June 2025 and July 2026.
+Data is cut by age 19-50plus only and with California level data for the entire medi-cal expansion population. Original data source: https:\\data.chhs.ca.gov/dataset/medi-cal-adult-expansion"
+source <- "R script:W:\\Project\\ECI\\HR 1 Tracker\\Github\\JZ\\HR1_Tracker\\Analysis\\rel_medical_totenrollment_county_jan27.R"
+qa_filepath <- "W:\\Project\\ECI\\HR 1 Tracker\\Documentation\\QA_rel_medical_enrollment.docx"
+table_comment <- paste0(indicator, source)
+
+# push to postgres
+
+dbWriteTable( con,
+              DBI::Id(schema = schema, table = table_name),
+              df,
+              overwrite = TRUE, row.names = FALSE,
+              field.types = charvect)
+
+# add meta data
+
+column_names <- colnames(df) # Get column names
+
+column_comments <- column_comments <- c(
+  'county geoid',
+  'county name',
+  'geolevel',
+  'Total medi-cal expansion enrollment by county for June 2025 for adults 19 plus',
+  'Total medi-cal expansion enrollment by county for July 2026 for adults 19 plus',
+  'Percent change in medi-cal expansion enrollment by county from June 2025 to July 2026 for adults 19 plus')
+
+add_table_comments(con, schema, table_name, indicator, source, qa_filepath, column_names, column_comments)
+
+
+
 
 # Analysis: Medi-Cal enrollment by race category ----------------------
 
