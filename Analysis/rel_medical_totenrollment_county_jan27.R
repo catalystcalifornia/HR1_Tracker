@@ -1225,8 +1225,23 @@ check<-race_enrollment%>%
 rm(check)
 
 # Check statewide calcs
+check<-race_enrollment%>%
+  filter(county=="STATEWIDE")%>%
+  mutate(latinx_qa= latinx_rate_2026_10-latinx_rate_2025_06)%>%
+  select(latinx_qa, latinx_rate_diff)
 
 
+# manually check state rate calcs:
+
+# 2090904/13089574*100 ==  15.97381 for nh_white rate state level for 2026-10
+
+# race_enrollment%>%
+#   filter(county=="STATEWIDE")%>%
+#   select(nh_white_rate_2026_10)%>%
+#     View() # 15.97381 matches
+
+
+rm(check)
 
 # left join county_geoid values and clean up columns to match naming conventions
 race_enrollment_oct26<-race_enrollment%>%
