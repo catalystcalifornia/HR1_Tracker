@@ -1170,7 +1170,7 @@ race_enrollment_state_qa <- race_enrollment_county %>%
               filter(month_of_eligibility %in% c(before, after) & ethnicity=="STATEWIDE")%>%
               select(month_of_eligibility, total_eligibles)%>%
               rename("total"="total_eligibles"))%>%
-  mutate(county="STATEWIDE")%>%
+  mutate(county="Statewide")%>%
   select(month_of_eligibility, county, everything())
 
 # for finishing out QA reassign my QA version as main state df
@@ -1226,7 +1226,7 @@ rm(check)
 
 # Check statewide calcs
 check<-race_enrollment%>%
-  filter(county=="STATEWIDE")%>%
+  filter(county=="Statewide")%>%
   mutate(latinx_qa= latinx_rate_2026_10-latinx_rate_2025_06)%>%
   select(latinx_qa, latinx_rate_diff)
 
@@ -1235,10 +1235,10 @@ check<-race_enrollment%>%
 
 # 2090904/13089574*100 ==  15.97381 for nh_white rate state level for 2026-10
 
-# race_enrollment%>%
-#   filter(county=="STATEWIDE")%>%
-#   select(nh_white_rate_2026_10)%>%
-#     View() # 15.97381 matches
+race_enrollment%>%
+  filter(county=="Statewide")%>%
+  select(nh_white_rate_2026_10)%>%
+    View() # 15.97381 matches
 
 
 rm(check)
@@ -1257,7 +1257,7 @@ race_enrollment_oct26<-race_enrollment%>%
   select(-geometry)
 
 check <- race_enrollment_oct26 %>%
-  filter(county_name != "STATEWIDE")
+  filter(county_name != "Statewide")
 sum(check$latinx_count_2025_06) # 7681121, matches STATEWIDE number
 
 # check resulting table is a  df -- good
