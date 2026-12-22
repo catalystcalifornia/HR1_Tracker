@@ -1201,15 +1201,15 @@ race_enrollment_oct26<-race_enrollment%>%
   rename("county_name"="county",
          "county_geoid"="GEOID")%>%
   mutate(
-    geolevel     = if_else(county_name == "STATEWIDE", "state", geolevel),
-    county_geoid = if_else(county_name == "STATEWIDE", "06", county_geoid)
+    geolevel     = if_else(county_name == "Statewide", "state", geolevel),
+    county_geoid = if_else(county_name == "Statewide", "06", county_geoid)
   ) %>%
   select(county_geoid, county_name, geolevel, everything()) %>%
   select(-geometry)
 
 check <- race_enrollment_oct26 %>%
-  filter(county_name != "STATEWIDE")
-sum(check$latinx_count_2025_06) # 7681121, matches STATEWIDE number
+  filter(county_name != "Statewide")
+sum(check$latinx_count_2025_06) # 7681121, matches Statewide number
 
 # check resulting table is a  df -- good
 class(race_enrollment_oct26)
