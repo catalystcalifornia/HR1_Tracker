@@ -368,8 +368,8 @@ for (grp in groups) {
   tooltip_label <- paste0(
     "Count 2025: {point.", grp, "_count_2025_06:,.0f}<br>",
     "Count 2026: {point.", grp, "_count_2026_10:,.0f}<br>",
-    "Rate 2025: {point.", grp, "_rate_2025_06:.0f}%<br>",
-    "Rate 2026: {point.", grp, "_rate_2026_10:.0f}%<br>",
+    "Rate 2025: {point.", grp, "_rate_2025_06:.1f}%<br>",
+    "Rate 2026: {point.", grp, "_rate_2026_10:.1f}%<br>",
     "Percentage pt. difference: {point.", variable, ":,.1f}"
   )
 
