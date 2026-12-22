@@ -183,3 +183,30 @@ column_comments <- c(
   'Percent gap in enrollees from projected and actual enrollment after June 2025')
 
 add_table_comments(con, schema, table_name, indicator, source, qa_filepath, column_names, column_comments)
+
+# Explore summary stats to add to publication-----------------------------------
+
+statewide_stats <- df %>%
+  filter(
+    county_name == "STATEWIDE",
+    month > baseline_date,
+    month <= end_date
+  ) %>%
+  summarise(
+    n_months = sum(!is.na(enrollment_gap)),
+    
+    # Enrollment gap (number of enrollees)
+    min_gap = min(enrollment_gap, na.rm = TRUE),
+    max_gap = max(enrollment_gap, na.rm = TRUE),
+    mean_gap = mean(enrollment_gap, na.rm = TRUE),
+    median_gap = median(enrollment_gap, na.rm = TRUE),
+    sd_gap = sd(enrollment_gap, na.rm = TRUE),
+    
+    # Enrollment gap (percent)
+    min_gap_pct = min(enrollment_gap_pct, na.rm = TRUE),
+    max_gap_pct = max(enrollment_gap_pct, na.rm = TRUE),
+    mean_gap_pct = mean(enrollment_gap_pct, na.rm = TRUE),
+    median_gap_pct = median(enrollment_gap_pct, na.rm = TRUE),
+    sd_gap_pct = sd(enrollment_gap_pct, na.rm = TRUE)
+  )
+

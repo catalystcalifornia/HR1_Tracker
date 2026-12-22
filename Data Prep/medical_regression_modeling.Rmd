@@ -320,6 +320,86 @@ statewide_df %>%
 
 ```
 
+
+## Findings for California
+
+### Statewide Enrollment Gap Findings
+  
+```{r}
+  
+projection<-dbGetQuery(con, "SELECT * FROM data.analysis_medical_enrollment_projection_jan27") 
+
+statewide_findings <- projection %>%
+  filter(
+    county_name == "STATEWIDE",
+    month > baseline_date,
+    month <= end_date,
+    !is.na(enrollment_gap)
+  ) %>%
+  summarise(
+    n_months = n(),
+    mean_gap = mean(enrollment_gap),
+    median_gap = median(enrollment_gap),
+    mean_gap_pct = mean(enrollment_gap_pct),
+    median_gap_pct = median(enrollment_gap_pct),
+    min_gap = min(enrollment_gap),
+    min_gap_pct = min(enrollment_gap_pct),
+    max_gap = max(enrollment_gap),
+    max_gap_pct = max(enrollment_gap_pct),
+    months_below = sum(enrollment_gap < 0),
+    months_above = sum(enrollment_gap > 0),
+    largest_shortfall_month = month[which.min(enrollment_gap)],
+    cumulative_gap = sum(enrollment_gap)
+  )
+
+statewide_latest <- projection %>%
+  filter(
+    county_name == "STATEWIDE",
+    month == end_date
+  )
+
+  
+```
+
+Between July 2025 and October 2026, actual statewide Medi-Cal 
+enrollment fell below projected enrollment in 
+`r statewide_findings$months_below` out of 
+`r statewide_findings$n_months` months with available data.
+
+- **Average monthly enrollment gap:** 
+  `r scales::comma(statewide_findings$mean_gap, accuracy = 1)` 
+  enrollees, or 
+  `r round(statewide_findings$mean_gap_pct, 2)`% relative to 
+  projected enrollment.
+
+- **Median monthly enrollment gap:** 
+  `r scales::comma(statewide_findings$median_gap, accuracy = 1)` 
+  enrollees, or 
+  `r round(statewide_findings$median_gap_pct, 2)`% relative to 
+  projected enrollment.
+
+- **Largest monthly enrollment shortfall:** Occurred in 
+ `r format(as.Date(statewide_findings$largest_shortfall_month), "%B %Y")`
+  with an enrollment gap of 
+  `r scales::comma(statewide_findings$min_gap, accuracy = 1)` 
+  enrollees.
+
+- **Most recent enrollment gap (October 2026):** Actual statewide 
+  Medi-Cal enrollment was 
+  `r scales::comma(statewide_latest$enrollment, accuracy = 1)`, 
+  compared to a projected enrollment of 
+  `r scales::comma(statewide_latest$projected_enrollment, accuracy = 1)`. 
+  This represents an enrollment gap of 
+  `r scales::comma(statewide_latest$enrollment_gap, accuracy = 1)` 
+  enrollees, or 
+  `r round(statewide_latest$enrollment_gap_pct, 2)`%.
+
+- **Cumulative enrollment gap:** Across all months with available 
+  data, the cumulative difference between actual and projected 
+  enrollment was 
+  `r scales::comma(statewide_findings$cumulative_gap, accuracy = 1)` 
+ enrollee-months.
+  
 # Method 2: Historical average year-over-year (YoY) percent change projection: DO NOT QA
 
 This method takes the percent change between the same month across one year for* every calendar month, i.e) Jan 2010-Jan 2011, Feb 2010-2011...June 2023-June 2024. From there you calculate the *average* and* *median* of the percent change between each year/calendar month. You use that average or median to calculate what the projeted enrollment is in the subsequent months after your baseline time (which is still set to June 2025).
