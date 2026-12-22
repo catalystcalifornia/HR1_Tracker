@@ -1145,7 +1145,7 @@ race_enrollment_state <- race_enrollment_county %>%
   summarise(count = sum(count, na.rm=TRUE), .groups = "drop") %>%
   group_by(month_of_eligibility) %>%
   mutate(total = sum(count, na.rm=TRUE),
-         county="STATEWIDE") 
+         county="Statewide") 
 
 race_enrollment_combined <- rbind(race_enrollment_state, race_enrollment_county)
   
