@@ -175,6 +175,7 @@ Percentage point difference is calculated as $\text{Rate}_{2026} - \text{Rate}_{
 *Findings* 
 
 -   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any  racial group.
+-   Across the state, Medi-Cal enrollment for the Latinx population has decreased by 0.9 percentage points, while all other racial groups have either maintained or increased enrollment rates.
 
 ### Enrollment By Language Spoken  
 *DR Recommendation: **Recommended for publication, maybe put on the dashboard. For each language category, the average percentage point difference is not large, but the Spanish finding is notable. ** *
@@ -308,10 +309,37 @@ get_chart(df, variable, variable_label, tooltip_label)
 *Findings* 
 
 -   81% of counties experienced enrollment declines amongst the Latinx population, the greatest of any racial group.
-```{r, results='asis'}
+-   Across the state, Medi-Cal enrollment for the Latinx population has decreased by 0.9 percentage points, while all other racial groups have either maintained or increased enrollment rates.
+
+```{r}
 # Read once (swap in your actual table name)
-df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_race_county_jan27") %>%
-  filter(county_name != "STATEWIDE")
+df_all <- dbGetQuery(con, "SELECT * FROM dashboard.rel_medical_enrollment_race_county_jan27")
+
+state <- df_all %>% 
+  filter(county_name == "Statewide") %>%
+  select(ends_with("diff")) %>%
+  mutate(across(everything(), ~ round(.x, 1))) %>%
+  pivot_longer(cols = everything(), names_to = "Race", values_to = "Percentage point difference") %>%
+  mutate(Race = recode_values(Race,
+    "latinx_rate_diff"   ~ "Latinx",
+    "nh_aian_rate_diff"  ~ "Non-Hispanic AIAN",
+    "nh_black_rate_diff" ~ "Non-Hispanic Black",
+    "nh_white_rate_diff" ~ "Non-Hispanic White",
+    "nh_asian_rate_diff" ~ "Non-Hispanic Asian"
+  )) %>%
+  arrange(`Percentage point difference`)
+
+state %>%
+  gt() %>%
+  tab_header(title = "Statewide percentage point difference in Medi-Cal enrollment rate by race") %>%
+  cols_align(align = "center", columns = everything()) %>%
+  tab_options(table.font.size = px(12))
+
+
+```
+
+
+```{r, results='asis'}
 
 # Derive race/ethnicity groups from the *_rate_diff columns
 groups <- sub("_rate_diff$", "", grep("_rate_diff$", names(df_all), value = TRUE))
@@ -321,7 +349,6 @@ group_labels <- c(
   nh_asian   = "Non-Hispanic Asian",
   nh_black   = "Non-Hispanic Black",
   latinx     = "Latinx",
-  unreported = "Unreported",
   nh_white   = "Non-Hispanic White"
 )
 
@@ -339,6 +366,8 @@ for (grp in groups) {
   variable <- paste0(grp, "_rate_diff")
   variable_label <- paste0("Percentage point difference in Medi-Cal enrollment rate for ", grp_name)
   tooltip_label <- paste0(
+    "Count 2025: {point.", grp, "_count_2025_06:,.0f}<br>",
+    "Count 2026: {point.", grp, "_count_2026_10:,.0f}<br>",
     "Rate 2025: {point.", grp, "_rate_2025_06:.0f}%<br>",
     "Rate 2026: {point.", grp, "_rate_2026_10:.0f}%<br>",
     "Percentage pt. difference: {point.", variable, ":,.1f}"
