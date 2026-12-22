@@ -1130,28 +1130,16 @@ add_table_comments(con, schema, table_name, indicator, source, qa_filepath, colu
 before_col<-gsub("-", "_", before) # June 2025
 after_col<-gsub("-", "_", after) # October 2026
 
-race_enrollment_county <- medical_race_raw %>%
-  filter(month_of_eligibility %in% c(after, before), 
-         ethnicity != "NOT REPORTED",
-         county != "STATEWIDE") %>%
+race_enrollment_oct26<- medical_race_raw %>%
+  filter(month_of_eligibility %in% c(after, before)) %>%
   group_by(month_of_eligibility, county, ethnicity) %>%
-  summarise(count = sum(total_eligibles, na.rm = TRUE), .groups = "drop") %>%
+  summarise(
+    count = sum(total_eligibles, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
   group_by(month_of_eligibility, county) %>%
-  mutate(total = sum(count, na.rm = TRUE)) %>%
-  ungroup()
-
-race_enrollment_state <- race_enrollment_county %>%
-  group_by(month_of_eligibility, ethnicity) %>%
-  summarise(count = sum(count, na.rm=TRUE), .groups = "drop") %>%
-  group_by(month_of_eligibility) %>%
-  mutate(total = sum(count, na.rm=TRUE),
-         county="Statewide") 
-
-race_enrollment_combined <- rbind(race_enrollment_state, race_enrollment_county)
-  
-race_enrollment <- race_enrollment_combined %>%  
-  group_by(month_of_eligibility, county) %>%
-  mutate(rate = count/total*100) %>%
+  mutate(total = sum(count, na.rm = TRUE),
+         rate = count/total*100) %>%
   ungroup()%>%
   # Deciding that these ethnicity categories are NOT inclusive of Latinx
   mutate(ethnicity_re = case_when(
@@ -1159,14 +1147,15 @@ race_enrollment <- race_enrollment_combined %>%
     ethnicity == "ASIAN"        ~ "nh_asian",
     ethnicity == "BLACK"        ~ "nh_black",
     ethnicity == "HISPANIC"     ~ "latinx",
+    ethnicity == "NOT REPORTED" ~ "unreported",
     ethnicity == "WHITE"        ~ "nh_white",
-    TRUE                        ~ NA)) %>%  
-  # pivot table wide
+    TRUE                        ~ "statewide"))%>%
+# pivot table wide
   pivot_wider(
     id_cols = county,
     names_from = c(ethnicity_re, month_of_eligibility),
-    values_from = c(count, rate),
-    names_glue = "{ethnicity_re}_{.value}_{month_of_eligibility}",
+    values_from = rate,
+    names_glue = "{ethnicity_re}_rate_{month_of_eligibility}",
     values_fill = 0)%>%
 
   rename_with(~ gsub("-", "_", .x)) %>%  # clean up column names
@@ -1174,7 +1163,7 @@ race_enrollment <- race_enrollment_combined %>%
   group_by(county)%>%
   mutate(
     across(
-      ends_with(paste0("rate_" ,before_col)),
+      ends_with(before_col),
       ~ {
           col_2026 <- sub(before_col, after_col, cur_column())
           (get(col_2026) - .x) 
@@ -1187,29 +1176,24 @@ race_enrollment <- race_enrollment_combined %>%
 
 # Check the calculation worked: values match, looks good!
 
-check<-race_enrollment%>%
+check<-race_enrollment_oct26%>%
   filter(county=="San Diego")%>%
   mutate(latinx_qa= latinx_rate_2026_10-latinx_rate_2025_06)%>%
   select(latinx_qa, latinx_rate_diff)
+
 rm(check)
 
 
 # left join county_geoid values and clean up columns to match naming conventions
-race_enrollment_oct26<-race_enrollment%>%
-  left_join(ca_counties %>% select(GEOID, NAME), by=c("county"="NAME"))%>%
+
+race_enrollment_oct26<-race_enrollment_oct26%>%
+  left_join(ca_counties%>%select(GEOID, NAME, geometry), by=c("county"="NAME"))%>%
   mutate(geolevel="county")%>%
   rename("county_name"="county",
          "county_geoid"="GEOID")%>%
-  mutate(
-    geolevel     = if_else(county_name == "Statewide", "state", geolevel),
-    county_geoid = if_else(county_name == "Statewide", "06", county_geoid)
-  ) %>%
-  select(county_geoid, county_name, geolevel, everything()) %>%
-  select(-geometry)
-
-check <- race_enrollment_oct26 %>%
-  filter(county_name != "Statewide")
-sum(check$latinx_count_2025_06) # 7681121, matches Statewide number
+  select(county_geoid, county_name, geolevel, everything())%>%
+  select(-geometry, -starts_with("statewide"))%>% # Remove county geoms
+  ungroup()
 
 # check resulting table is a  df -- good
 class(race_enrollment_oct26)
@@ -1217,7 +1201,7 @@ class(race_enrollment_oct26)
 
 ###### Push Medi-cal race enrollment table to postgres ######
 
-df<-race_enrollment_oct26 # assign as 'df'
+df<-race_enrollment_june25 # assign as 'df'
 
 # make sure no trailing spaces anywhere
 
@@ -1259,30 +1243,23 @@ column_comments <- c(
   'county geoid',
   'county name',
   'geolevel',
-  'Count by county for June 2025 for AIAN',
-  'Count by county for June 2025 for Asian',
-  'Count by county for June 2025 for Black',
-  'Count by county for June 2025 for Latinx',
-  'Count by county for June 2025 for White',
-  'Count by county for October 2026 for AIAN',
-  'Count by county for October 2026 for Asian',
-  'Count by county for October 2026 for Black',
-  'Count by county for October 2026 for Latinx',
-  'Count by county for October 2026 for White',
   'Enrollment rate by county for June 2025 for AIAN',
   'Enrollment rate by county for June 2025 for Asian',
   'Enrollment rate by county for June 2025 for Black',
   'Enrollment rate by county for June 2025 for Latinx',
+  'Enrollment rate by county for June 2025 for unreported race/ethnicity',
   'Enrollment rate by county for June 2025 for White',
   'Enrollment rate by county for October 2026 for AIAN',
   'Enrollment rate by county for October 2026 for Asian',
   'Enrollment rate by county for October 2026 for Black',
   'Enrollment rate by county for October 2026 for Latinx',
+  'Enrollment rate by county for October 2026 for unreported race/ethnicity',
   'Enrollment rate by county for October 2026 for White',
   'Difference in enrollment rate for AIAN between October 2026 and June 2025',
   'Difference in enrollment rate for Asian between October 2026 and June 2025',
   'Difference in enrollment rate for Black between October 2026 and June 2025',
   'Difference in enrollment rate for Latinx between October 2026 and June 2025',
+  'Difference in enrollment rate for unreported race/ethnicity between October 2026 and June 2025',
   'Difference in enrollment rate for White between October 2026 and June 2025'
 )
 
