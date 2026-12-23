@@ -1178,6 +1178,52 @@ add_table_comments(con, schema, table_name, indicator, source, qa_filepath, colu
 
 # I am going to repush ONLY the Medi-Cal expansion for age 19-50+ data and have it include statewide data
 
+medical_exp_19_50plus_raw %>%
+  distinct(county) %>%
+  filter(!county %in% ca_counties$NAME) # there is 'STATEWIDE' and 'STATEWIDE TOTAL' but 'STATEWIDE TOTAL' is only in 2023
+
+
+# check date formatting: there are two formats 
+
+medical_exp_19_50plus_raw %>%
+  filter(
+    reporting_period %in% c(
+      "2025-06", "June 2025",
+      "2026-07", "July 2026"
+    ),
+    county != "Statewide"
+  ) %>%
+  group_by(reporting_period) %>%
+  summarise(
+    n_rows = n(),
+    n_counties = n_distinct(county),
+    total = sum(number_of_eligible_individuals, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+medical_exp_19_50plus_raw %>%
+  filter(
+    reporting_period %in% c(
+      "2025-06", "June 2025",
+      "2026-07", "July 2026"
+    ),
+    county == "Statewide"
+  ) %>%
+  group_by(reporting_period) %>%
+  summarise(
+    n_rows = n(),
+    n_counties = n_distinct(county),
+    total = sum(number_of_eligible_individuals, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+
+# understand the differences in date formats: all of the age 26_49 groups are in the wrong date format
+
+medical_exp_19_50plus_raw%>%
+  # filter(county=='Alameda')%>%
+  filter(reporting_period == '2025-06' | reporting_period=='June 2025' )%>%
+  View()
 
 expansion_adult_july26<- medical_exp_19_50plus_raw %>%
   mutate(reporting_period=ifelse(reporting_period %in% "July 2026", after_exp,
@@ -1188,11 +1234,46 @@ expansion_adult_july26<- medical_exp_19_50plus_raw %>%
   summarise(
     total = sum(number_of_eligible_individuals, na.rm = TRUE), # aggregate all the 19+ age groups into one adult group
     .groups = "drop"
-  ) %>%
-  complete(
-    county = unique(medical_exp_0_19_raw$county),
-    month_of_eligibility = c(before, after_exp)
-  )
+  ) 
+
+length(unique(expansion_adult_july26$county)) # 59 - good
+
+# Look at what statewide looks like in my df
+expansion_adult_july26%>%
+  filter(county=='Statewide')%>%
+  View() # June 2025 = 601123 // July 2026 == 465629
+
+# Check statewide totals look like from raw data
+
+# aggregating counties:
+
+medical_exp_19_50plus_raw%>%
+  filter(reporting_period=='2025-06' & county!='Statewide')%>%
+  summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
+  View() # for June 2025: 601078
+
+# reported statewide: 
+
+medical_exp_19_50plus_raw%>%
+  mutate(reporting_period=ifelse(reporting_period %in% "July 2026", after_exp,
+                                 ifelse(reporting_period %in% "June 2025", before, reporting_period)))%>%
+  filter(reporting_period=='2025-06' & county=='Statewide')%>%
+  summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
+  View() # for June 2025: 601123 ---very similar to aggregating by counties
+
+# aggregating by counties: 
+
+medical_exp_19_50plus_raw%>%
+  filter(reporting_period=='2026-07' & county!='Statewide')%>%
+  summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
+  View() # for July 2026: 465563
+
+# reported statewide
+
+medical_exp_19_50plus_raw%>%
+  filter(reporting_period=='2026-07' & county=='Statewide')%>%
+  summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
+  View() # for July 2026: 465629 ---very similar
 
 
 # continue with calcs and pivoting table wider
@@ -1218,6 +1299,13 @@ expansion_adult_july26<-expansion_adult_july26%>%
   mutate(geolevel=ifelse(county_name %in% "Statewide", "state", geolevel),
          county_geoid=ifelse(county_name %in% "Statewide", "06", county_geoid)
          )
+
+
+# QA checks
+expansion_adult_july26%>%
+  filter(county_name!='Statewide')%>%
+  summarise(total=sum(expansion_adult_2025_06, na.rm=TRUE))%>%
+  View() # for June 2025: 1447718 -- how did it get this large
 
 # manually check the values I see in expansion_adult_july26 match what to expect from raw data
 medical_exp_19_50plus_raw%>%
