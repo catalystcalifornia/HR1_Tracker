@@ -63,6 +63,14 @@ medical_tot<-medical_lang_raw%>%
     values_fill = 0)%>%
   rename_with(~ gsub("-", "_", .x))  # clean up column names
 
+medical_tot_qa <- medical_tot %>% 
+  filter(county!="STATEWIDE")
+medical_tot_statewide_qa <- medical_tot %>% 
+  filter(county=="STATEWIDE")
+
+# compare statewide totals to totals of county counts
+sum(medical_tot_qa$total_2025_06) - medical_tot_statewide_qa$total_2025_06 # -1784, statewide numbers are a bit greater than expected
+sum(medical_tot_qa$total_2026_10) - medical_tot_statewide_qa$total_2026_10 # -3115,
 
 # Data exploration: Does not need full QA------------------------
 
@@ -121,6 +129,37 @@ ungroup()%>%
   geolevel=ifelse(county_name %in% "Statewide", "state", geolevel),
          county_geoid=ifelse(county_name %in% "Statewide", "06", county_geoid)
   )
+
+# AV QA: statewide enrollment totals are the same, regardless of whether by race or 
+# by lang table is used. 
+total_enrollment_oct26_qa<-medical_lang_raw%>%
+  filter(month_of_eligibility==after | month_of_eligibility==before)%>%
+  group_by(month_of_eligibility, county)%>%
+  summarise(total=sum(total_eligibles, na.rm=TRUE))%>%
+  ungroup()%>%
+  pivot_wider(names_from=month_of_eligibility, values_from=total)%>%
+  rename_with(~ gsub("-", "_", .x)) %>%  # clean up column names
+  rename_with(~ paste0("medical_enrollment_", .x), .cols = 2:3) %>%
+  group_by(county)%>%
+  mutate(medical_enrollment_pct_change=(medical_enrollment_2026_10-medical_enrollment_2025_06)/medical_enrollment_2025_06*100)%>%
+  left_join(ca_counties%>%select(GEOID, NAME), by=c("county"="NAME"))%>%
+  mutate(geolevel="county")%>%
+  rename("county_name"="county",
+         "county_geoid"="GEOID")%>%
+  select(county_geoid, county_name, geolevel, everything()) %>%
+  select(-geometry)%>% # Remove geom column
+  ungroup()%>%
+  mutate(county_name=ifelse(county_name %in% "STATEWIDE", "Statewide", county_name),
+         geolevel=ifelse(county_name %in% "Statewide", "state", geolevel),
+         county_geoid=ifelse(county_name %in% "Statewide", "06", county_geoid)
+  )
+
+# AV QA: summing county counts gives different enrollment totals compared to the 
+# officially reported statewide totals
+total_enrollment_oct26_statewide <- total_enrollment_oct26 %>% filter(county_name=='Statewide') 
+total_enrollment_oct26_qa <- total_enrollment_oct26 %>% filter(county_name !='Statewide') 
+sum(total_enrollment_oct26_qa$medical_enrollment_2025_06, na.rm=TRUE) - sum(total_enrollment_oct26_statewide$medical_enrollment_2025_06, na.rm=TRUE) # -1535
+sum(total_enrollment_oct26_qa$medical_enrollment_2026_10, na.rm=TRUE) - sum(total_enrollment_oct26_statewide$medical_enrollment_2026_10, na.rm=TRUE) # -1478
 
 
 # check total number of unique counties remaining in my table
@@ -1184,6 +1223,12 @@ expansion_adult_july26<-expansion_adult_july26%>%
 medical_exp_19_50plus_raw%>%
   filter(county=='Statewide' & reporting_period %in% c(before, after_exp))%>%
   View()
+
+expansion_adult_july26_statewide <- expansion_adult_july26 %>% filter(county_name=='Statewide') 
+expansion_adult_july26_qa <- expansion_adult_july26 %>% filter(county_name !='Statewide') 
+sum(expansion_adult_july26_qa$expansion_adult_2025_06, na.rm=TRUE) - sum(expansion_adult_july26_statewide$expansion_adult_2025_06, na.rm=TRUE) # 846595
+sum(expansion_adult_july26_qa$expansion_adult_2026_07, na.rm=TRUE) - sum(expansion_adult_july26_statewide$expansion_adult_2026_07, na.rm=TRUE) # 619480
+
 
 # For June 2025 we have: 152296+ 448827=601123 which is what I have in my df
 
