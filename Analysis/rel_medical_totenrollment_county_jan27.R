@@ -36,8 +36,14 @@ medical_exp_19_50plus_raw<-dbGetQuery(con_shared, "SELECT * FROM health.cchs_med
 
 # Establish before/after times for percent change calcs---------------------------
 # Set your percent time change START and END times here: this way if we want to make changes we only have to reset it once here
+
 before<-"2025-06" # June 2025
 after<-"2026-10" # October 2026
+
+# Establish before/after times for percent change calcs for Medi-Cal STATE EXPANSION population
+
+before<- "2025-06" # SAME as all other medi-cal analyses thus far
+after_exp<- "2026-07" # JULY because that is the most recent data for this dataset
 
 # Read in california counties using tigris so I can join to my relational table: 
 ca_counties <- counties(
@@ -65,12 +71,16 @@ medical_tot<-medical_lang_raw%>%
 
 medical_tot_qa <- medical_tot %>% 
   filter(county!="STATEWIDE")
+
 medical_tot_statewide_qa <- medical_tot %>% 
   filter(county=="STATEWIDE")
 
 # compare statewide totals to totals of county counts
 sum(medical_tot_qa$total_2025_06) - medical_tot_statewide_qa$total_2025_06 # -1784, statewide numbers are a bit greater than expected
 sum(medical_tot_qa$total_2026_10) - medical_tot_statewide_qa$total_2026_10 # -3115,
+
+# METHODOLOGY QUESTION / DECISION: I think it is better to use statewide because I believe the statewide numbers are slightly larger due to the fact that county levels may have more data suppression whereas statewide would not
+## And I think it is better to have fuller stats. JZ will ask CR for confirmation. Leaving this for now. 
 
 # Data exploration: Does not need full QA------------------------
 
@@ -884,10 +894,7 @@ medical_exp_19_50plus_raw%>%
   filter(grepl("2026", reporting_period))%>%
   View() # Up to JULY 2026
 
-# Establish before/after times for percent change calcs for Medi-Cal expansion---------------------------
 
-before<- "2025-06" # SAME as all other medi-cal analyses thus far
-after_exp<- "2026-07" # JULY because that is the most recent data for this dataset
 
 # Check how many unique counties are in this dataset and if California state-wide is included
 
@@ -1183,7 +1190,7 @@ medical_exp_19_50plus_raw %>%
   filter(!county %in% ca_counties$NAME) # there is 'STATEWIDE' and 'STATEWIDE TOTAL' but 'STATEWIDE TOTAL' is only in 2023
 
 
-# check date formatting: there are two formats 
+# check date formatting: there are two formats but only for the counties
 
 medical_exp_19_50plus_raw %>%
   filter(
@@ -1191,7 +1198,7 @@ medical_exp_19_50plus_raw %>%
       "2025-06", "June 2025",
       "2026-07", "July 2026"
     ),
-    county != "Statewide"
+   
   ) %>%
   group_by(reporting_period) %>%
   summarise(
@@ -1200,6 +1207,8 @@ medical_exp_19_50plus_raw %>%
     total = sum(number_of_eligible_individuals, na.rm = TRUE),
     .groups = "drop"
   )
+
+# the official statewide data ONLY has the 2025 and 2026 format. 
 
 medical_exp_19_50plus_raw %>%
   filter(
@@ -1218,12 +1227,14 @@ medical_exp_19_50plus_raw %>%
   )
 
 
-# understand the differences in date formats: all of the age 26_49 groups are in the wrong date format
+# Explore the differences in date formats and underlying data: It looks like all of the age 26_49 groups are in the wrong date format
 
 medical_exp_19_50plus_raw%>%
-  # filter(county=='Alameda')%>%
   filter(reporting_period == '2025-06' | reporting_period=='June 2025' )%>%
   View()
+
+
+# Start analyzing
 
 expansion_adult_july26<- medical_exp_19_50plus_raw %>%
   mutate(reporting_period=ifelse(reporting_period %in% "July 2026", after_exp,
@@ -1243,46 +1254,28 @@ expansion_adult_july26%>%
   filter(county=='Statewide')%>%
   View() # June 2025 = 601123 // July 2026 == 465629
 
-# Check statewide totals look like from raw data
+# Compare reported statewide figure to aggregating enrollment across counties:
 
-# aggregating counties:
+county_state_agg<-expansion_adult_july26%>%
+  filter(county!='Statewide')%>%
+  group_by(month_of_eligibility)%>%
+  summarise(total=sum(total, na.rm=TRUE))
+ # for June 2025: 1447718 -- 1447718-601123=846595 a huge difference. //for July 2026: 1085109-465629=619480 
 
-medical_exp_19_50plus_raw%>%
-  filter(reporting_period=='2025-06' | reporting_period=='June 2025' & county!='Statewide')%>%
-  summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
-  View() # for June 2025: 2048841
+## METHODOLOGY DECISION: AGREE it makes sense for us to calculate state totals by aggregating county totals.
+# I think the raw data may have an error because of the different date formats. I have a feeling that the raw data might be missing the age 26-49 group
+# because of the date format error. 
 
-# reported statewide: 
+# Add the county state aggregated values to my df
 
-medical_exp_19_50plus_raw%>%
-  mutate(reporting_period=ifelse(reporting_period %in% "July 2026", after_exp,
-                                 ifelse(reporting_period %in% "June 2025", before, reporting_period)))%>%
-  filter(reporting_period=='2025-06' & county=='Statewide')%>%
-  summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
-  View() # for June 2025: 601123
+expansion_adult_july26<-rbind(expansion_adult_july26%>%filter(county!="Statewide"), # remove the OLD reported statewide
+                              county_state_agg%>% 
+                                mutate(county="Statewide")%>% # add column to indicate this county aggregated statewide is our new statewide figure
+                                select(county, everything()))
 
-# aggregating by counties: 
+# check the county aggregated state figure is what we have in our df ---yes I see the higher figures
 
-medical_exp_19_50plus_raw%>%
-  mutate(reporting_period=ifelse(reporting_period %in% "July 2026", after_exp,
-                                 ifelse(reporting_period %in% "June 2025", before, reporting_period)))%>%
-  filter(reporting_period=='2026-07'& county!='Statewide')%>%
-  summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
-  View() # for July 2026: 1085109 --- way more than state reported
-
-# reported statewide
-
-medical_exp_19_50plus_raw%>%
-  mutate(reporting_period=ifelse(reporting_period %in% "July 2026", after_exp,
-                                 ifelse(reporting_period %in% "June 2025", before, reporting_period)))%>%
-  
-  filter(reporting_period=='2026-07' & county=='Statewide')%>%
-  summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
-  View() # for July 2026: 465629 ---much less than when aggregating by county
-
-## METHODOLOGY DECISION?: AGREE it makes sense for us to calculate state totals by aggregating county totals.
-# I think the raw data may have an error because of the different date formats. 
-
+expansion_adult_july26%>%filter(county=="Statewide")%>%View()
 
 # continue with calcs and pivoting table wider
 
@@ -1300,26 +1293,19 @@ expansion_adult_july26<-expansion_adult_july26%>%
   mutate(across(where(is.numeric),
                 ~ replace(.x, is.infinite(.x) | is.nan(.x), NA_real_)))%>% # replace all Inf and NaN with NULL
   select(-geometry)%>% # I want to remove the spatial column
-  ungroup()%>%
+  ungroup()
+
+# check unique counties remaining
+length(unique(expansion_adult_july26$county_name)) # 59 - good
+
+# add county name and id but for the state
   
-  # add county name and id but for the state
-  
+expansion_adult_july26<-expansion_adult_july26%>%
   mutate(geolevel=ifelse(county_name %in% "Statewide", "state", geolevel),
          county_geoid=ifelse(county_name %in% "Statewide", "06", county_geoid)
          )
 
-
-# QA checks
-expansion_adult_july26%>%
-  filter(county_name!='Statewide')%>%
-  summarise(total=sum(expansion_adult_2025_06, na.rm=TRUE))%>%
-  View() # for June 2025: 1447718 -- how did it get this large
-
-# manually check the values I see in expansion_adult_july26 match what to expect from raw data
-medical_exp_19_50plus_raw%>%
-  filter(county=='Statewide' & reporting_period %in% c(before, after_exp))%>%
-  View()
-
+# Rerun AV's QA checks --- all differences returning 0 which means I correctly aggregated county wide enrollment and set as statewide totals 
 expansion_adult_july26_statewide <- expansion_adult_july26 %>% filter(county_name=='Statewide') 
 expansion_adult_july26_qa <- expansion_adult_july26 %>% filter(county_name !='Statewide') 
 sum(expansion_adult_july26_qa$expansion_adult_2025_06, na.rm=TRUE) - sum(expansion_adult_july26_statewide$expansion_adult_2025_06, na.rm=TRUE) # 846595
