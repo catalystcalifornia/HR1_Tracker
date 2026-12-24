@@ -1248,9 +1248,9 @@ expansion_adult_july26%>%
 # aggregating counties:
 
 medical_exp_19_50plus_raw%>%
-  filter(reporting_period=='2025-06' & county!='Statewide')%>%
+  filter(reporting_period=='2025-06' | reporting_period=='June 2025' & county!='Statewide')%>%
   summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
-  View() # for June 2025: 601078
+  View() # for June 2025: 2048841
 
 # reported statewide: 
 
@@ -1259,21 +1259,29 @@ medical_exp_19_50plus_raw%>%
                                  ifelse(reporting_period %in% "June 2025", before, reporting_period)))%>%
   filter(reporting_period=='2025-06' & county=='Statewide')%>%
   summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
-  View() # for June 2025: 601123 ---very similar to aggregating by counties
+  View() # for June 2025: 601123
 
 # aggregating by counties: 
 
 medical_exp_19_50plus_raw%>%
-  filter(reporting_period=='2026-07' & county!='Statewide')%>%
+  mutate(reporting_period=ifelse(reporting_period %in% "July 2026", after_exp,
+                                 ifelse(reporting_period %in% "June 2025", before, reporting_period)))%>%
+  filter(reporting_period=='2026-07'& county!='Statewide')%>%
   summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
-  View() # for July 2026: 465563
+  View() # for July 2026: 1085109 --- way more than state reported
 
 # reported statewide
 
 medical_exp_19_50plus_raw%>%
+  mutate(reporting_period=ifelse(reporting_period %in% "July 2026", after_exp,
+                                 ifelse(reporting_period %in% "June 2025", before, reporting_period)))%>%
+  
   filter(reporting_period=='2026-07' & county=='Statewide')%>%
   summarise(total=sum(number_of_eligible_individuals, na.rm=TRUE))%>%
-  View() # for July 2026: 465629 ---very similar
+  View() # for July 2026: 465629 ---much less than when aggregating by county
+
+## METHODOLOGY DECISION?: AGREE it makes sense for us to calculate state totals by aggregating county totals.
+# I think the raw data may have an error because of the different date formats. 
 
 
 # continue with calcs and pivoting table wider
@@ -1317,8 +1325,6 @@ expansion_adult_july26_qa <- expansion_adult_july26 %>% filter(county_name !='St
 sum(expansion_adult_july26_qa$expansion_adult_2025_06, na.rm=TRUE) - sum(expansion_adult_july26_statewide$expansion_adult_2025_06, na.rm=TRUE) # 846595
 sum(expansion_adult_july26_qa$expansion_adult_2026_07, na.rm=TRUE) - sum(expansion_adult_july26_statewide$expansion_adult_2026_07, na.rm=TRUE) # 619480
 
-
-# For June 2025 we have: 152296+ 448827=601123 which is what I have in my df
 
 ###### Push Medi-cal expansion enrollment table to postgres ######
 
